@@ -710,6 +710,76 @@ def extraer_texto(
     return salida
 
 
+def parsear_orden(texto: str, total_paginas: int) -> list[int]:
+    """
+    Convierte un texto como "3, 1-2, 5-" en la lista de páginas en ese orden
+    (empezando en 0). Una página puede repetirse.
+
+    >>> parsear_orden("3, 1-2", 3)
+    [2, 0, 1]
+    """
+    return [p for grupo in parsear_rangos(texto, total_paginas) for p in grupo]
+
+
+def organizar_paginas(
+    ruta: str | Path, orden: Sequence[int], salida: str | Path
+) -> Path:
+    """
+    Crea un PDF con las páginas en el orden indicado (índices empezando en 0).
+    Las páginas que no aparecen en `orden` se eliminan.
+    """
+    lector = _abrir_pdf(ruta)
+    total = len(lector.pages)
+    if not orden:
+        raise PdfToolError("El documento resultante no tendría ninguna página.")
+    for num in orden:
+        if not 0 <= num < total:
+            raise PdfToolError(
+                f"La página {num + 1} no existe: el documento tiene {total} páginas."
+            )
+
+    escritor = PdfWriter()
+    for num in orden:
+        escritor.add_page(lector.pages[num])
+
+    salida = _preparar_salida(salida)
+    with open(salida, "wb") as f:
+        escritor.write(f)
+    return salida
+
+
+def reordenar_paginas(ruta: str | Path, orden: str, salida: str | Path) -> Path:
+    """Reordena con un texto como "3, 1-2, 4-". Las páginas no indicadas se quitan."""
+    total = contar_paginas(ruta)
+    return organizar_paginas(ruta, parsear_orden(orden, total), salida)
+
+
+def eliminar_paginas(ruta: str | Path, rangos: str, salida: str | Path) -> Path:
+    """Quita las páginas indicadas (p. ej. "2, 5-7") y conserva el resto en su orden."""
+    total = contar_paginas(ruta)
+    quitar = set(parsear_orden(rangos, total))
+    return organizar_paginas(ruta, [p for p in range(total) if p not in quitar], salida)
+
+
+def miniaturas(ruta: str | Path, alto: int = 180) -> list[Image.Image]:
+    """Devuelve una imagen pequeña (de `alto` píxeles) de cada página, para previsualizar."""
+    ruta = _comprobar_existe(ruta)
+    try:
+        documento = pdfium.PdfDocument(ruta)
+    except Exception as e:
+        raise PdfToolError(f"No se puede leer '{ruta.name}' como PDF: {e}") from e
+
+    imagenes: list[Image.Image] = []
+    try:
+        for i in range(len(documento)):
+            pagina = documento[i]
+            escala = alto / max(pagina.get_height(), 1)
+            imagenes.append(pagina.render(scale=escala).to_pil().convert("RGB"))
+    finally:
+        documento.close()
+    return imagenes
+
+
 def es_imagen(ruta: str | Path) -> bool:
     return Path(ruta).suffix.lower() in FORMATOS_IMAGEN
 
