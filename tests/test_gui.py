@@ -110,6 +110,20 @@ def test_marca_de_agua_cambia_campos_segun_tipo(app, tmp_path):
     assert "imagen" in p.estado.text()
 
 
+def test_comprimir_desde_la_interfaz(app, tmp_path):
+    from .test_core import crear_pdf_con_foto
+
+    doc = crear_pdf_con_foto(tmp_path / "foto.pdf", lado_px=1200)
+    p = paginas.PaginaComprimir()
+    p.entrada.fijar(doc)
+    assert p.salida.ruta().endswith("foto_comprimido.pdf")
+    p.nivel.setCurrentIndex(2)  # alta
+    p.ejecutar()
+    esperar()
+    assert (tmp_path / "foto_comprimido.pdf").stat().st_size < doc.stat().st_size
+    assert "→" in p.estado.text()
+
+
 def test_numerar_desde_la_interfaz(app, tmp_path):
     from pypdf import PdfReader
 

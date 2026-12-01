@@ -109,6 +109,52 @@ def test_pdf_a_imagenes(tmp_path):
         assert img.size == (288, 600)  # 144 pt a 144 dpi = 2 pulgadas = 288 px
 
 
+# ---------- comprimir ----------
+def crear_pdf_con_foto(ruta, lado_px=2400, dpi=300):
+    """PDF de una página con una foto grande (ruido, que comprime mal) a 'dpi' ppp."""
+    foto = Image.effect_noise((lado_px, lado_px), 40).convert("RGB")
+    foto.save(ruta, "PDF", resolution=dpi)  # página de lado_px/dpi pulgadas
+    return ruta
+
+
+def test_comprimir_reduce_tamano_y_resolucion(tmp_path):
+    doc = crear_pdf_con_foto(tmp_path / "foto.pdf")
+    salida = core.comprimir_pdf(doc, tmp_path / "comprimido.pdf", nivel="media")
+    assert salida.stat().st_size < doc.stat().st_size / 2
+    assert core.contar_paginas(salida) == 1
+    imagen = PdfReader(salida).pages[0].images[0].image
+    assert imagen.size == (1200, 1200)  # 8 pulgadas a 150 ppp
+    assert "→" in core.resumen_compresion(doc, salida)
+
+
+def test_comprimir_niveles_mas_fuertes_ocupan_menos(tmp_path):
+    doc = crear_pdf_con_foto(tmp_path / "foto.pdf")
+    tamanos = [
+        core.comprimir_pdf(doc, tmp_path / f"{n}.pdf", nivel=n).stat().st_size
+        for n in ("baja", "media", "alta")
+    ]
+    assert tamanos[0] > tamanos[1] > tamanos[2]
+
+
+def test_comprimir_no_empeora_un_pdf_ya_optimizado(tmp_path):
+    doc = crear_pdf(tmp_path / "doc.pdf", paginas=3)
+    salida = core.comprimir_pdf(doc, tmp_path / "comprimido.pdf")
+    assert salida.stat().st_size <= doc.stat().st_size
+    assert anchos(salida) == [200, 201, 202]
+
+
+def test_comprimir_nivel_invalido(tmp_path):
+    doc = crear_pdf(tmp_path / "doc.pdf")
+    with pytest.raises(PdfToolError):
+        core.comprimir_pdf(doc, tmp_path / "x.pdf", nivel="maxima")
+
+
+def test_tamano_legible():
+    assert core.tamano_legible(500) == "500 bytes"
+    assert core.tamano_legible(1536) == "1,5 KB"
+    assert core.tamano_legible(3 * 1024 * 1024) == "3,0 MB"
+
+
 # ---------- errores ----------
 def test_archivo_inexistente(tmp_path):
     with pytest.raises(PdfToolError):
