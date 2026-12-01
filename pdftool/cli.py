@@ -74,6 +74,13 @@ def _cmd_eliminar(args: argparse.Namespace) -> list[Path]:
     return [core.eliminar_paginas(args.archivo, args.paginas, salida)]
 
 
+def _cmd_comprimir(args: argparse.Namespace) -> list[Path]:
+    salida = args.salida or _junto_a(args.archivo, "_comprimido")
+    creado = core.comprimir_pdf(args.archivo, salida, nivel=args.nivel)
+    print(f"{Path(args.archivo).name}: {core.resumen_compresion(args.archivo, creado)}")
+    return [creado]
+
+
 def _cmd_numerar(args: argparse.Namespace) -> list[Path]:
     salida = args.salida or _junto_a(args.archivo, "_numerado")
     return [
@@ -114,7 +121,7 @@ def crear_parser() -> argparse.ArgumentParser:
     """Construye el analizador de argumentos con todos los subcomandos."""
     parser = argparse.ArgumentParser(
         prog="pdftool",
-        description="PDF Toolkit: une, separa, extrae, rota, numera y convierte PDFs.",
+        description="PDF Toolkit: une, separa, extrae, rota, numera, comprime y convierte PDFs.",
         epilog="Los rangos de páginas empiezan en 1. Ejemplos: '1-3, 5', '8-' (de la 8 al final).",
     )
     parser.add_argument(
@@ -163,6 +170,13 @@ def crear_parser() -> argparse.ArgumentParser:
     p.add_argument("paginas", help="Páginas a quitar, p. ej. \"2, 5-7\".")
     p.add_argument("-o", "--salida", help="PDF resultante (por defecto <nombre>_sin_paginas.pdf).")
     p.set_defaults(func=_cmd_eliminar)
+
+    p = sub.add_parser("comprimir", help="Reduce el tamaño de un PDF.")
+    p.add_argument("archivo", help="PDF a comprimir.")
+    p.add_argument("-n", "--nivel", choices=list(core.NIVELES_COMPRESION), default="media",
+                   help="baja = más calidad, alta = archivo más pequeño (por defecto media).")
+    p.add_argument("-o", "--salida", help="PDF resultante (por defecto <nombre>_comprimido.pdf).")
+    p.set_defaults(func=_cmd_comprimir)
 
     p = sub.add_parser("numerar", help="Añade números de página, encabezado y pie.")
     p.add_argument("archivo", help="PDF a numerar.")
