@@ -2,20 +2,20 @@
 
 Aplicación de escritorio en Python para trabajar con PDFs de forma sencilla y **sin subir tus archivos a internet**.
 
-> Proyecto en desarrollo. La lógica ya funciona y tiene tests; la interfaz gráfica está en camino.
+Incluye una **aplicación de escritorio** (ventana con una sección por operación) y una **línea de comandos** para automatizar tareas.
 
 ## Funciones
 
-| Operación | Estado |
-|---|---|
-| Unir varios PDFs en uno 
-| Separar un PDF en páginas sueltas 
-| Dividir un PDF por rangos (`1-3, 4-10`) 
-| Extraer páginas concretas a un nuevo PDF 
-| Rotar páginas | 
-| Imágenes (JPG, PNG, WEBP...) -> PDF | 
-| PDF -> imágenes (PNG / JPG) | 
-| Interfaz gráfica de escritorio | WIP |
+| Operación | Escritorio | Terminal |
+|---|---|---|
+| Unir varios PDFs en uno | ✅ | `unir` |
+| Separar un PDF en páginas sueltas | ✅ | `separar` |
+| Dividir un PDF por rangos (`1-3, 4-10`) | ✅ | `dividir` |
+| Extraer páginas concretas a un nuevo PDF | ✅ | `extraer` |
+| Rotar páginas (todas o algunas) | ✅ | `rotar` |
+| Imágenes (JPG, PNG, WEBP...) -> PDF | ✅ | `imagenes-a-pdf` |
+| PDF -> imágenes (PNG / JPG) | ✅ | `pdf-a-imagenes` |
+| Ver el número de páginas | ✅ | `info` |
 
 ## Tecnologías
 
@@ -23,6 +23,7 @@ Aplicación de escritorio en Python para trabajar con PDFs de forma sencilla y *
 - [img2pdf](https://gitlab.mister-muffin.de/josch/img2pdf): imágenes -> PDF sin pérdida de calidad
 - [pypdfium2](https://github.com/pypdfium2-team/pypdfium2): PDF -> imágenes
 - [Pillow](https://python-pillow.org/): tratamiento de imágenes
+- [PySide6](https://doc.qt.io/qtforpython/) (Qt): interfaz de escritorio
 - [pytest](https://pytest.org/): tests automáticos
 
 ## Instalación
@@ -38,25 +39,90 @@ source .venv/bin/activate
 pip install -r requirements-dev.txt
 ```
 
+## Abrir la aplicación
+
+Con el entorno virtual activado, desde la carpeta del proyecto:
+
+```bash
+python -m pdftool
+```
+
+Se abre una ventana con una barra lateral. Para cada operación:
+
+1. Elige la operación en la barra lateral (Unir PDFs, Separar páginas...).
+2. Añade los archivos con **Elegir…** / **➕ Añadir…** o **arrástralos** a la ventana. En *Unir* e *Imágenes a PDF* puedes reordenarlos arrastrándolos o con ▲ ▼.
+3. Rellena las opciones (rangos, giro, formato...). La ruta de salida se sugiere sola junto al archivo original; puedes cambiarla.
+4. Pulsa el botón verde de la parte inferior. Al terminar aparece **📂 Abrir resultado**.
+
+**Cómo escribir páginas y rangos** (empiezan en 1):
+
+| Texto | Significado |
+|---|---|
+| `5` | solo la página 5 |
+| `1-3` | páginas 1, 2 y 3 |
+| `8-` | de la 8 hasta el final |
+| `1, 3, 5-7` | varias a la vez (en *Extraer* se respeta ese orden) |
+
+En *Dividir por rangos* cada rango genera un PDF distinto; en *Extraer páginas* todo va a un único PDF.
+
+## Usar desde la terminal
+
+```bash
+python -m pdftool unir a.pdf b.pdf c.pdf -o todo.pdf
+python -m pdftool separar informe.pdf -d paginas/
+python -m pdftool dividir libro.pdf "1-10, 11-20, 21-" -d capitulos/
+python -m pdftool extraer informe.pdf "1, 3, 5-7" -o resumen.pdf
+python -m pdftool rotar escaneo.pdf 90 -p "2, 4" -o escaneo_ok.pdf   # -90 = antihorario
+python -m pdftool imagenes-a-pdf foto1.jpg foto2.png -o fotos.pdf
+python -m pdftool pdf-a-imagenes informe.pdf -d imagenes/ -f jpg --dpi 300
+python -m pdftool info informe.pdf
+python -m pdftool --help            # ayuda general
+python -m pdftool rotar --help      # ayuda de un comando
+```
+
+`-o` / `-d` son opcionales: si no los pones, el resultado se guarda junto al archivo original (`informe_rotado.pdf`, `informe_paginas/`...).
+
+Si instalas el proyecto con `pip install .`, tendrás además los comandos `pdftool ...` (terminal) y `pdf-toolkit` (abre la ventana).
+
+## Crear un ejecutable (sin necesitar Python)
+
+```bash
+pip install -r requirements-dev.txt
+python build_exe.py
+```
+
+El programa queda en `dist/PDFToolkit/` (en Windows, `dist\PDFToolkit\PDFToolkit.exe`). Puedes copiar esa carpeta a otro equipo con el mismo sistema operativo. Hay que generarlo en cada sistema (Windows, macOS o Linux) en el que quieras usarlo.
+
 ## Ejecutar los tests
 
 ```bash
 pytest
 ```
 
+Los tests de la interfaz se ejecutan sin abrir ventanas. En Linux sin escritorio puede hacer falta `QT_QPA_PLATFORM=offscreen pytest`.
+
 ## Estructura
 
 ```
 pdf-toolkit/
 ├── pdftool/
-│   └── core.py        # lógica: unir, separar, convertir...
-├── tests/
-│   └── test_core.py   # tests automáticos
+│   ├── core.py        # lógica: unir, separar, convertir...
+│   ├── cli.py         # línea de comandos
+│   ├── __main__.py    # python -m pdftool
+│   ├── gui/           # aplicación de escritorio (PySide6)
+│   └── ui_theme/      # aspecto visual: colores, fuentes, animaciones
+├── tests/             # tests automáticos (lógica, terminal e interfaz)
+├── build_exe.py       # genera el ejecutable con PyInstaller
 ├── requirements.txt
 └── README.md
 ```
 
 La lógica (`core.py`) está separada de la interfaz, así que se puede probar de forma independiente y reutilizar desde otras interfaces.
+
+### Problemas frecuentes
+
+- **"está protegido con contraseña"**: quita antes la contraseña del PDF; los PDFs cifrados no se pueden editar.
+- **Linux: la ventana no abre por falta de librerías (`libEGL`, `xcb`)**: instala `libegl1 libxkbcommon-x11-0 libxcb-cursor0` con el gestor de paquetes.
 
 ## Licencia
 

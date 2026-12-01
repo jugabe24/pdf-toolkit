@@ -120,3 +120,15 @@ def test_archivo_que_no_es_pdf(tmp_path):
     falso.write_text("esto no es un pdf")
     with pytest.raises(PdfToolError):
         core.contar_paginas(falso)
+
+
+# ---------- carpetas de salida ----------
+def test_salida_crea_carpeta_padre(tmp_path):
+    a = crear_pdf(tmp_path / "a.pdf", paginas=2)
+    b = crear_pdf(tmp_path / "b.pdf", paginas=1)
+    unido = core.unir_pdfs([a, b], tmp_path / "nueva" / "unido.pdf")
+    extracto = core.extraer_paginas(a, "1", tmp_path / "otra" / "sub" / "extracto.pdf")
+    rotado = core.rotar_paginas(a, 180, tmp_path / "rotados" / "rotado.pdf")
+    assert core.contar_paginas(unido) == 3
+    assert core.contar_paginas(extracto) == 1
+    assert core.contar_paginas(rotado) == 2

@@ -47,6 +47,13 @@ def _abrir_pdf(ruta: str | Path) -> PdfReader:
     return lector
 
 
+def _preparar_salida(salida: str | Path) -> Path:
+    """Convierte la salida en Path y crea su carpeta padre si no existe."""
+    salida = Path(salida)
+    salida.parent.mkdir(parents=True, exist_ok=True)
+    return salida
+
+
 def contar_paginas(ruta: str | Path) -> int:
     """Devuelve el número de páginas de un PDF."""
     return len(_abrir_pdf(ruta).pages)
@@ -101,7 +108,7 @@ def unir_pdfs(rutas: Sequence[str | Path], salida: str | Path) -> Path:
     for ruta in rutas:
         escritor.append(_abrir_pdf(ruta))
 
-    salida = Path(salida)
+    salida = _preparar_salida(salida)
     with open(salida, "wb") as f:
         escritor.write(f)
     return salida
@@ -159,7 +166,7 @@ def extraer_paginas(ruta: str | Path, rangos: str, salida: str | Path) -> Path:
         for num in grupo:
             escritor.add_page(lector.pages[num])
 
-    salida = Path(salida)
+    salida = _preparar_salida(salida)
     with open(salida, "wb") as f:
         escritor.write(f)
     return salida
@@ -206,7 +213,7 @@ def imagenes_a_pdf(rutas: Sequence[str | Path], salida: str | Path) -> Path:
         except Exception as e:
             raise PdfToolError(f"No se puede abrir la imagen '{ruta.name}': {e}") from e
 
-    salida = Path(salida)
+    salida = _preparar_salida(salida)
     with open(salida, "wb") as f:
         f.write(img2pdf.convert(imagenes))
     return salida
@@ -274,7 +281,7 @@ def rotar_paginas(
             pagina.rotate(grados)
         escritor.add_page(pagina)
 
-    salida = Path(salida)
+    salida = _preparar_salida(salida)
     with open(salida, "wb") as f:
         escritor.write(f)
     return salida

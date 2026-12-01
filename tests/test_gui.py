@@ -1,0 +1,85 @@
+"""
+Tests básicos de la interfaz gráfica (sin mostrar ventanas).
+Se saltan automáticamente si PySide6 no está instalado.
+"""
+
+import os
+
+import pytest
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+pytest.importorskip("PySide6.QtWidgets", exc_type=ImportError)
+
+from PySide6.QtCore import QThreadPool  # noqa: E402
+from PySide6.QtWidgets import QApplication  # noqa: E402
+
+from pdftool import core  # noqa: E402
+from pdftool.gui import paginas  # noqa: E402
+from pdftool.gui.app import VentanaPrincipal  # noqa: E402
+
+from .test_core import crear_pdf  # noqa: E402
+
+
+@pytest.fixture(scope="module")
+def app():
+    return QApplication.instance() or QApplication([])
+
+
+def esperar():
+    QThreadPool.globalInstance().waitForDone(10_000)
+    QApplication.processEvents()
+
+
+def test_ventana_tiene_todas_las_paginas(app):
+    v = VentanaPrincipal()
+    assert v.navegacion.count() == len(paginas.PAGINAS) == v.paginas.count()
+    v.navegacion.setCurrentRow(3)
+    assert v.paginas.currentIndex() == 3
+
+
+def test_unir_desde_la_interfaz(app, tmp_path):
+    a = crear_pdf(tmp_path / "a.pdf", paginas=2)
+    b = crear_pdf(tmp_path / "b.pdf", paginas=1)
+    p = paginas.PaginaUnir()
+    p.archivos.anadir([str(a), str(b)])
+    assert p.salida.ruta().endswith("a_unido.pdf")  # se sugiere automáticamente
+    p.ejecutar()
+    esperar()
+    assert core.contar_paginas(tmp_path / "a_unido.pdf") == 3
+    assert "Listo" in p.estado.text()
+
+
+def test_rotar_rellena_salida_e_info(app, tmp_path):
+    doc = crear_pdf(tmp_path / "doc.pdf", paginas=4)
+    p = paginas.PaginaRotar()
+    p.entrada.fijar(doc)
+    assert "4 páginas" in p.info.text()
+    assert p.salida.ruta().endswith("doc_rotado.pdf")
+    p.rangos.setText("1")
+    p.ejecutar()
+    esperar()
+    assert (tmp_path / "doc_rotado.pdf").is_file()
+
+
+def test_errores_se_muestran_sin_romper(app, tmp_path):
+    p = paginas.PaginaExtraer()
+    p.ejecutar()  # sin PDF elegido
+    assert "Elige" in p.estado.text()
+
+    doc = crear_pdf(tmp_path / "doc.pdf", paginas=2)
+    p.entrada.fijar(doc)
+    p.rangos.setText("7")
+    p.ejecutar()
+    esperar()
+    assert "✖" in p.estado.text()
+    assert p.b_ejecutar.isEnabled()
+
+
+def test_pdf_a_imagenes_desde_la_interfaz(app, tmp_path):
+    doc = crear_pdf(tmp_path / "doc.pdf", paginas=2)
+    p = paginas.PaginaPdfAImagenes()
+    p.entrada.fijar(doc)
+    p.formato.setCurrentText("JPG")
+    p.ejecutar()
+    esperar()
+    assert sorted(f.name for f in (tmp_path / "doc_imagenes").iterdir()) == ["doc_p1.jpg", "doc_p2.jpg"]

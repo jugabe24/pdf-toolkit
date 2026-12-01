@@ -1,0 +1,366 @@
+"""Una página (pantalla) por cada operación de PDF Toolkit."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from PySide6.QtCore import Qt, QUrl
+from PySide6.QtGui import QDesktopServices
+from PySide6.QtWidgets import (
+    QComboBox,
+    QFormLayout,
+    QFrame,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QProgressBar,
+    QVBoxLayout,
+    QWidget,
+)
+
+from pdftool import core
+from pdftool.core import PdfToolError
+
+from . import tema, worker
+from .widgets import FILTRO_PDF, ListaArchivos, SelectorRuta, boton, filtro_imagenes
+
+
+def _info_paginas(ruta: str) -> str:
+    try:
+        n = core.contar_paginas(ruta)
+    except PdfToolError as e:
+        return f"⚠ {e}"
+    return f"{n} página{'s' if n != 1 else ''}"
+
+
+class PaginaBase(QWidget):
+    """Estructura común: cabecera, tarjeta con formulario, botón y estado."""
+
+    titulo = ""
+    subtitulo = ""
+    icono = ""
+    texto_boton = "Ejecutar"
+
+    def __init__(self):
+        super().__init__()
+        self._tarea = None
+        self._ultima_salida: Path | None = None
+
+        capa = QVBoxLayout(self)
+        capa.setContentsMargins(32, 28, 32, 28)
+        capa.setSpacing(16)
+
+        l_titulo = QLabel(f"{self.icono}  {self.titulo}".strip())
+        l_titulo.setObjectName("titulo")
+        l_sub = QLabel(self.subtitulo)
+        l_sub.setObjectName("subtitulo")
+        l_sub.setWordWrap(True)
+        capa.addWidget(l_titulo)
+        capa.addWidget(l_sub)
+
+        self.tarjeta = QFrame()
+        self.tarjeta.setObjectName("tarjeta")
+        self.formulario = QFormLayout()
+        self.formulario.setLabelAlignment(Qt.AlignRight | Qt.AlignVCenter)
+        self.formulario.setSpacing(12)
+        capa_tarjeta = QVBoxLayout(self.tarjeta)
+        capa_tarjeta.setContentsMargins(24, 24, 24, 24)
+        capa_tarjeta.addLayout(self.formulario)
+        capa.addWidget(self.tarjeta, 1)
+        tema.sombra(self.tarjeta)
+
+        self.construir()
+
+        # Pie: botón de ejecutar, progreso y mensaje
+        pie = QHBoxLayout()
+        self.b_ejecutar = boton(self.texto_boton, "primario")
+        self.b_ejecutar.clicked.connect(self.ejecutar)
+        self.b_abrir = boton("📂 Abrir resultado")
+        self.b_abrir.clicked.connect(self._abrir_resultado)
+        self.b_abrir.hide()
+        self.progreso = QProgressBar()
+        self.progreso.setTextVisible(False)
+        self.progreso.setMaximumWidth(220)
+        self.progreso.hide()
+        pie.addWidget(self.b_ejecutar)
+        pie.addWidget(self.progreso)
+        pie.addWidget(self.b_abrir)
+        pie.addStretch(1)
+        capa.addLayout(pie)
+
+        self.estado = QLabel("")
+        self.estado.setObjectName("estado")
+        self.estado.setWordWrap(True)
+        self.estado.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        capa.addWidget(self.estado)
+
+    # ----- A implementar por cada página -----
+    def construir(self) -> None:
+        raise NotImplementedError
+
+    def preparar(self):
+        """Valida el formulario y devuelve una función sin argumentos que hace el trabajo."""
+        raise NotImplementedError
+
+    # ----- Utilidades -----
+    def _fila(self, etiqueta: str, widget: QWidget) -> QWidget:
+        self.formulario.addRow(etiqueta, widget)
+        return widget
+
+    def _mostrar(self, mensaje: str, tipo: str) -> None:
+        self.estado.setText(mensaje)
+        self.estado.setProperty("tipo", tipo)  # el tema puede colorear por tipo
+        self.estado.style().unpolish(self.estado)
+        self.estado.style().polish(self.estado)
+        tema.toast(self.window(), mensaje.splitlines()[0], tipo=tipo)
+
+    def ejecutar(self) -> None:
+        try:
+            funcion = self.preparar()
+        except PdfToolError as e:
+            self._mostrar(str(e), "aviso")
+            return
+        self.b_ejecutar.setEnabled(False)
+        self.b_abrir.hide()
+        self.progreso.setRange(0, 0)  # indeterminada mientras trabaja
+        self.progreso.show()
+        self.estado.setText("Trabajando…")
+        self._tarea = worker.lanzar(funcion, self._al_terminar, self._al_fallar)
+
+    def _fin(self) -> None:
+        self.b_ejecutar.setEnabled(True)
+        self.progreso.setRange(0, 100)
+        tema.animar_progreso(self.progreso, 100)
+        self.progreso.hide()
+        self._tarea = None
+
+    def _al_terminar(self, resultado) -> None:
+        self._fin()
+        rutas = resultado if isinstance(resultado, list) else [resultado]
+        rutas = [Path(r) for r in rutas]
+        if not rutas:
+            self._mostrar("No se ha creado ningún archivo.", "aviso")
+            return
+        self._ultima_salida = rutas[0] if len(rutas) == 1 else rutas[0].parent
+        if len(rutas) == 1:
+            msg = f"✔ Listo: {rutas[0]}"
+        else:
+            msg = f"✔ Listo: {len(rutas)} archivos creados en {rutas[0].parent}"
+        self.b_abrir.show()
+        self._mostrar(msg, "exito")
+
+    def _al_fallar(self, mensaje: str) -> None:
+        self._fin()
+        self._mostrar(f"✖ {mensaje}", "error")
+
+    def _abrir_resultado(self) -> None:
+        if self._ultima_salida:
+            QDesktopServices.openUrl(QUrl.fromLocalFile(str(self._ultima_salida)))
+
+
+def _requerir(valor: str, mensaje: str) -> str:
+    if not valor:
+        raise PdfToolError(mensaje)
+    return valor
+
+
+class _PaginaUnPdf(PaginaBase):
+    """Base para las operaciones que parten de un único PDF."""
+
+    sufijo_salida = ""  # p. ej. "_rotado.pdf" o "_paginas" (carpeta)
+    salida_es_carpeta = False
+
+    def construir(self) -> None:
+        self.entrada = SelectorRuta(SelectorRuta.ABRIR, FILTRO_PDF, "Elige o pega la ruta de un PDF")
+        self._fila("PDF de origen", self.entrada)
+        self.info = QLabel("")
+        self.info.setObjectName("subtitulo")
+        self._fila("", self.info)
+        self.construir_opciones()
+        modo = SelectorRuta.CARPETA if self.salida_es_carpeta else SelectorRuta.GUARDAR
+        self.salida = SelectorRuta(modo, FILTRO_PDF, "Se rellena automáticamente")
+        self._fila("Carpeta de salida" if self.salida_es_carpeta else "Guardar como", self.salida)
+        self.entrada.cambiada.connect(self._entrada_cambiada)
+
+    def construir_opciones(self) -> None:
+        pass
+
+    def _entrada_cambiada(self, texto: str) -> None:
+        ruta = Path(texto.strip().strip('"'))
+        if not ruta.is_file():
+            self.info.setText("")
+            return
+        self.info.setText(_info_paginas(str(ruta)))
+        self.salida.fijar(ruta.with_name(ruta.stem + self.sufijo_salida))
+
+    def _rutas(self) -> tuple[str, str]:
+        entrada = _requerir(self.entrada.ruta(), "Elige primero un PDF de origen.")
+        salida = _requerir(self.salida.ruta(), "Indica dónde guardar el resultado.")
+        return entrada, salida
+
+
+# --------------------------------------------------------------------------- #
+class PaginaUnir(PaginaBase):
+    titulo = "Unir PDFs"
+    icono = "🔗"
+    subtitulo = "Junta varios PDFs en uno solo. Arrastra los archivos y ordénalos como quieras."
+    texto_boton = "Unir PDFs"
+
+    def construir(self) -> None:
+        self.archivos = ListaArchivos(FILTRO_PDF, {".pdf"}, "Arrastra aquí tus PDFs")
+        self.formulario.addRow(self.archivos)
+        self.salida = SelectorRuta(SelectorRuta.GUARDAR, FILTRO_PDF, "Ruta del PDF unido")
+        self._fila("Guardar como", self.salida)
+        self.archivos.cambiada.connect(self._sugerir)
+
+    def _sugerir(self) -> None:
+        rutas = self.archivos.rutas()
+        if rutas and not self.salida.ruta():
+            primera = Path(rutas[0])
+            self.salida.fijar(primera.with_name(primera.stem + "_unido.pdf"))
+
+    def preparar(self):
+        rutas = self.archivos.rutas()
+        if len(rutas) < 2:
+            raise PdfToolError("Añade al menos dos PDFs para unir.")
+        salida = _requerir(self.salida.ruta(), "Indica dónde guardar el PDF unido.")
+        return lambda: core.unir_pdfs(rutas, salida)
+
+
+class PaginaSeparar(_PaginaUnPdf):
+    titulo = "Separar páginas"
+    icono = "✂️"
+    subtitulo = "Crea un PDF independiente por cada página del documento."
+    texto_boton = "Separar"
+    sufijo_salida = "_paginas"
+    salida_es_carpeta = True
+
+    def preparar(self):
+        entrada, carpeta = self._rutas()
+        return lambda: core.separar_pdf(entrada, carpeta)
+
+
+class PaginaDividir(_PaginaUnPdf):
+    titulo = "Dividir por rangos"
+    icono = "📑"
+    subtitulo = "Crea un PDF por cada rango. Ejemplo: «1-3, 4-10, 11-» genera tres archivos."
+    texto_boton = "Dividir"
+    sufijo_salida = "_partes"
+    salida_es_carpeta = True
+
+    def construir_opciones(self) -> None:
+        self.rangos = QLineEdit()
+        self.rangos.setPlaceholderText("1-3, 4-10, 11-")
+        self._fila("Rangos", self.rangos)
+
+    def preparar(self):
+        entrada, carpeta = self._rutas()
+        rangos = _requerir(self.rangos.text().strip(), "Escribe los rangos, por ejemplo 1-3, 4-")
+        return lambda: core.dividir_por_rangos(entrada, rangos, carpeta)
+
+
+class PaginaExtraer(_PaginaUnPdf):
+    titulo = "Extraer páginas"
+    icono = "📄"
+    subtitulo = "Copia las páginas que elijas, en ese orden, a un PDF nuevo. Ejemplo: «1, 3, 5-7»."
+    texto_boton = "Extraer"
+    sufijo_salida = "_extracto.pdf"
+
+    def construir_opciones(self) -> None:
+        self.rangos = QLineEdit()
+        self.rangos.setPlaceholderText("1, 3, 5-7")
+        self._fila("Páginas", self.rangos)
+
+    def preparar(self):
+        entrada, salida = self._rutas()
+        rangos = _requerir(self.rangos.text().strip(), "Escribe las páginas, por ejemplo 1, 3, 5-7")
+        return lambda: core.extraer_paginas(entrada, rangos, salida)
+
+
+class PaginaRotar(_PaginaUnPdf):
+    titulo = "Rotar páginas"
+    icono = "🔄"
+    subtitulo = "Gira todas las páginas o solo las que indiques."
+    texto_boton = "Rotar"
+    sufijo_salida = "_rotado.pdf"
+
+    GRADOS = {"90° a la derecha": 90, "180°": 180, "90° a la izquierda": 270}
+
+    def construir_opciones(self) -> None:
+        self.grados = QComboBox()
+        self.grados.addItems(list(self.GRADOS))
+        self._fila("Giro", self.grados)
+        self.rangos = QLineEdit()
+        self.rangos.setPlaceholderText("Vacío = todas las páginas (o p. ej. 2, 5-7)")
+        self._fila("Páginas", self.rangos)
+
+    def preparar(self):
+        entrada, salida = self._rutas()
+        grados = self.GRADOS[self.grados.currentText()]
+        rangos = self.rangos.text().strip() or None
+        return lambda: core.rotar_paginas(entrada, grados, salida, rangos=rangos)
+
+
+class PaginaImagenesAPdf(PaginaBase):
+    titulo = "Imágenes a PDF"
+    icono = "🖼️"
+    subtitulo = "Convierte fotos o imágenes (JPG, PNG, WEBP…) en un PDF, una imagen por página."
+    texto_boton = "Crear PDF"
+
+    def construir(self) -> None:
+        self.archivos = ListaArchivos(
+            filtro_imagenes(), set(core.FORMATOS_IMAGEN), "Arrastra aquí tus imágenes"
+        )
+        self.formulario.addRow(self.archivos)
+        self.salida = SelectorRuta(SelectorRuta.GUARDAR, FILTRO_PDF, "Ruta del PDF a crear")
+        self._fila("Guardar como", self.salida)
+        self.archivos.cambiada.connect(self._sugerir)
+
+    def _sugerir(self) -> None:
+        rutas = self.archivos.rutas()
+        if rutas and not self.salida.ruta():
+            self.salida.fijar(Path(rutas[0]).with_suffix(".pdf"))
+
+    def preparar(self):
+        rutas = self.archivos.rutas()
+        if not rutas:
+            raise PdfToolError("Añade al menos una imagen.")
+        salida = _requerir(self.salida.ruta(), "Indica dónde guardar el PDF.")
+        return lambda: core.imagenes_a_pdf(rutas, salida)
+
+
+class PaginaPdfAImagenes(_PaginaUnPdf):
+    titulo = "PDF a imágenes"
+    icono = "🧩"
+    subtitulo = "Guarda cada página del PDF como una imagen PNG o JPG."
+    texto_boton = "Convertir"
+    sufijo_salida = "_imagenes"
+    salida_es_carpeta = True
+
+    CALIDADES = {"Pantalla (72 ppp)": 72, "Normal (150 ppp)": 150, "Impresión (300 ppp)": 300}
+
+    def construir_opciones(self) -> None:
+        self.formato = QComboBox()
+        self.formato.addItems(["PNG", "JPG"])
+        self._fila("Formato", self.formato)
+        self.calidad = QComboBox()
+        self.calidad.addItems(list(self.CALIDADES))
+        self.calidad.setCurrentIndex(1)
+        self._fila("Calidad", self.calidad)
+
+    def preparar(self):
+        entrada, carpeta = self._rutas()
+        formato = self.formato.currentText().lower()
+        dpi = self.CALIDADES[self.calidad.currentText()]
+        return lambda: core.pdf_a_imagenes(entrada, carpeta, formato=formato, dpi=dpi)
+
+
+PAGINAS = [
+    PaginaUnir,
+    PaginaSeparar,
+    PaginaDividir,
+    PaginaExtraer,
+    PaginaRotar,
+    PaginaImagenesAPdf,
+    PaginaPdfAImagenes,
+]
