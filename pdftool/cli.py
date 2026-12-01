@@ -8,6 +8,7 @@ Ejemplos:
     python -m pdftool unir a.pdf b.pdf -o unido.pdf
     python -m pdftool dividir doc.pdf "1-3, 4-" -d trozos
     python -m pdftool info doc.pdf
+    python -m pdftool marca-agua doc.pdf -t "BORRADOR"
 """
 
 from __future__ import annotations
@@ -74,6 +75,18 @@ def _cmd_pdf_a_imagenes(args: argparse.Namespace) -> list[Path]:
     return core.pdf_a_imagenes(args.archivo, carpeta, formato=args.formato, dpi=args.dpi)
 
 
+def _cmd_marca_agua(args: argparse.Namespace) -> list[Path]:
+    salida = args.salida or _junto_a(args.archivo, "_marca")
+    texto = args.texto.replace("\\n", "\n") if args.texto else None
+    return [core.marca_de_agua(
+        args.archivo, salida,
+        texto=texto, imagen=args.imagen,
+        opacidad=args.opacidad / 100, posicion=args.posicion,
+        rotacion=args.rotacion, tamano=args.tamano, color=args.color,
+        rangos=args.paginas,
+    )]
+
+
 def _cmd_info(args: argparse.Namespace) -> list[Path]:
     paginas = core.contar_paginas(args.archivo)
     print(f"{Path(args.archivo).name}: {paginas} página{'s' if paginas != 1 else ''}")
@@ -87,7 +100,7 @@ def crear_parser() -> argparse.ArgumentParser:
     """Construye el analizador de argumentos con todos los subcomandos."""
     parser = argparse.ArgumentParser(
         prog="pdftool",
-        description="PDF Toolkit: une, separa, extrae, rota y convierte PDFs.",
+        description="PDF Toolkit: une, separa, extrae, rota, convierte y marca PDFs.",
         epilog="Los rangos de páginas empiezan en 1. Ejemplos: '1-3, 5', '8-' (de la 8 al final).",
     )
     parser.add_argument(
@@ -138,6 +151,25 @@ def crear_parser() -> argparse.ArgumentParser:
     p.add_argument("--dpi", type=int, default=150,
                    help="Calidad: 72 pantalla, 150 normal, 300 impresión (por defecto 150).")
     p.set_defaults(func=_cmd_pdf_a_imagenes)
+
+    p = sub.add_parser("marca-agua", help="Añade una marca de agua de texto o imagen.")
+    p.add_argument("archivo", help="PDF de origen.")
+    origen = p.add_mutually_exclusive_group(required=True)
+    origen.add_argument("-t", "--texto", help="Texto de la marca (\\n para varias líneas).")
+    origen.add_argument("-i", "--imagen", help="Imagen de la marca (PNG con transparencia ideal).")
+    p.add_argument("--opacidad", type=float, default=30,
+                   help="Opacidad en %% de 1 a 100 (por defecto 30).")
+    p.add_argument("--posicion", choices=core.POSICIONES_MARCA, default="centro",
+                   help="Dónde colocarla (por defecto centro; mosaico = repetida).")
+    p.add_argument("-r", "--rotacion", type=float,
+                   help="Grados en sentido antihorario (por defecto 45 con texto y 0 con imagen).")
+    p.add_argument("-s", "--tamano", type=float,
+                   help="Texto: tamaño de letra en puntos (60). Imagen: %% del ancho de página (50).")
+    p.add_argument("-c", "--color", default="#808080",
+                   help="Color del texto, p. ej. '#c00000' o red (por defecto gris).")
+    p.add_argument("-p", "--paginas", help="Rangos donde ponerla (por defecto, todas).")
+    p.add_argument("-o", "--salida", help="PDF resultante (por defecto <nombre>_marca.pdf).")
+    p.set_defaults(func=_cmd_marca_agua)
 
     p = sub.add_parser("info", help="Muestra el número de páginas de un PDF.")
     p.add_argument("archivo", help="PDF a consultar.")

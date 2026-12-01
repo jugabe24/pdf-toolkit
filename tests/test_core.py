@@ -132,3 +132,64 @@ def test_salida_crea_carpeta_padre(tmp_path):
     assert core.contar_paginas(unido) == 3
     assert core.contar_paginas(extracto) == 1
     assert core.contar_paginas(rotado) == 2
+
+
+# ---------- marca de agua ----------
+def _tiene_marca(pagina):
+    if pagina.get_contents() is None:
+        return False
+    xobjetos = pagina.get("/Resources", {}).get("/XObject", {})
+    return "/PdfToolkitMarca" in xobjetos and b"/PdfToolkitMarca Do" in pagina.get_contents().get_data()
+
+
+def test_marca_de_agua_texto_en_todas(tmp_path):
+    doc = crear_pdf(tmp_path / "doc.pdf", paginas=3)
+    salida = core.marca_de_agua(doc, tmp_path / "m.pdf", texto="BORRADOR")
+    paginas = PdfReader(salida).pages
+    assert all(_tiene_marca(p) for p in paginas)
+    assert anchos(salida) == [200, 201, 202]  # el tamaño de página no cambia
+
+
+def test_marca_de_agua_imagen_solo_en_algunas(tmp_path):
+    doc = crear_pdf(tmp_path / "doc.pdf", paginas=3)
+    logo = tmp_path / "logo.png"
+    Image.new("RGBA", (40, 20), (255, 0, 0, 128)).save(logo)
+    salida = core.marca_de_agua(doc, tmp_path / "m.pdf", imagen=logo,
+                                posicion="abajo-derecha", rangos="2-3")
+    assert [_tiene_marca(p) for p in PdfReader(salida).pages] == [False, True, True]
+
+
+def test_marca_de_agua_mosaico_y_pagina_girada(tmp_path):
+    escritor = PdfWriter()
+    escritor.add_blank_page(width=300, height=200).rotate(90)
+    with open(tmp_path / "doc.pdf", "wb") as f:
+        escritor.write(f)
+    salida = core.marca_de_agua(tmp_path / "doc.pdf", tmp_path / "m.pdf",
+                                texto="X", posicion="mosaico", tamano=20)
+    pagina = PdfReader(salida).pages[0]
+    assert pagina.get_contents().get_data().count(b"/PdfToolkitMarca Do") > 4
+    assert pagina.rotation == 0 and round(float(pagina.mediabox.width)) == 200
+
+
+def test_marca_de_agua_se_ve_al_renderizar(tmp_path):
+    doc = crear_pdf(tmp_path / "doc.pdf", paginas=1)
+    salida = core.marca_de_agua(doc, tmp_path / "m.pdf", texto="MARCA", color="#000000",
+                                opacidad=1, rotacion=0, tamano=30)
+    imagenes = core.pdf_a_imagenes(salida, tmp_path / "img", dpi=72)
+    pixeles = Image.open(imagenes[0]).convert("L")
+    assert pixeles.getextrema()[0] < 100  # hay algo oscuro sobre la página en blanco
+
+
+@pytest.mark.parametrize("opciones", [
+    {},                                       # ni texto ni imagen
+    {"texto": "A", "imagen": "logo.png"},     # los dos a la vez
+    {"texto": "A", "opacidad": 0},
+    {"texto": "A", "posicion": "en-medio"},
+    {"texto": "A", "color": "nocolor"},
+    {"texto": "A", "rangos": "9"},
+    {"imagen": "no_existe.png"},
+])
+def test_marca_de_agua_errores(tmp_path, opciones):
+    doc = crear_pdf(tmp_path / "doc.pdf", paginas=2)
+    with pytest.raises(PdfToolError):
+        core.marca_de_agua(doc, tmp_path / "m.pdf", **opciones)

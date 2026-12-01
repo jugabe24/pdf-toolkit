@@ -23,6 +23,7 @@ La interfaz usa un tema verde con fuentes propias (Outfit y Plus Jakarta Sans), 
 | Rotar páginas (todas o algunas) | ✅ | `rotar` |
 | Imágenes (JPG, PNG, WEBP...) -> PDF | ✅ | `imagenes-a-pdf` |
 | PDF -> imágenes (PNG / JPG) | ✅ | `pdf-a-imagenes` |
+| Marca de agua de texto o imagen (opacidad, posición, giro, páginas) | ✅ | `marca-agua` |
 | Ver el número de páginas | ✅ | `info` |
 
 ## Tecnologías
@@ -30,7 +31,7 @@ La interfaz usa un tema verde con fuentes propias (Outfit y Plus Jakarta Sans), 
 - [pypdf](https://github.com/py-pdf/pypdf): unir, separar y rotar
 - [img2pdf](https://gitlab.mister-muffin.de/josch/img2pdf): imágenes -> PDF sin pérdida de calidad
 - [pypdfium2](https://github.com/pypdfium2-team/pypdfium2): PDF -> imágenes
-- [Pillow](https://python-pillow.org/): tratamiento de imágenes
+- [Pillow](https://python-pillow.org/): tratamiento de imágenes y dibujo de las marcas de agua
 - [PySide6](https://doc.qt.io/qtforpython/) (Qt): interfaz de escritorio
 - [pytest](https://pytest.org/): tests automáticos
 
@@ -91,6 +92,8 @@ Se abre una ventana con una barra lateral. Para cada operación:
 
 En *Dividir por rangos* cada rango genera un PDF distinto; en *Extraer páginas* todo va a un único PDF.
 
+**Marca de agua**: elige *Texto* (con color) o *Imagen* (mejor un PNG con fondo transparente), la posición (centro, esquinas, bordes o *repetida* por toda la página), el tamaño, el giro y la opacidad. Con texto el tamaño es la letra en puntos; con imagen, el % del ancho de la página. Deja *Páginas* vacío para ponerla en todas.
+
 ## Usar desde la terminal
 
 ```bash
@@ -101,6 +104,9 @@ python -m pdftool extraer informe.pdf "1, 3, 5-7" -o resumen.pdf
 python -m pdftool rotar escaneo.pdf 90 -p "2, 4" -o escaneo_ok.pdf   # -90 = antihorario
 python -m pdftool imagenes-a-pdf foto1.jpg foto2.png -o fotos.pdf
 python -m pdftool pdf-a-imagenes informe.pdf -d imagenes/ -f jpg --dpi 300
+python -m pdftool marca-agua informe.pdf -t "CONFIDENCIAL" --opacidad 25
+python -m pdftool marca-agua informe.pdf -t "BORRADOR" --posicion mosaico -s 28 -c red
+python -m pdftool marca-agua informe.pdf -i logo.png --posicion abajo-derecha -s 20 -p "1"
 python -m pdftool info informe.pdf
 python -m pdftool --help            # ayuda general
 python -m pdftool rotar --help      # ayuda de un comando
@@ -133,6 +139,7 @@ Los tests de la interfaz se ejecutan sin abrir ventanas. En Linux sin escritorio
 pdf-toolkit/
 ├── pdftool/
 │   ├── core.py        # lógica: unir, separar, convertir...
+│   ├── marca_agua.py  # lógica de la marca de agua
 │   ├── cli.py         # línea de comandos
 │   ├── __main__.py    # python -m pdftool
 │   ├── gui/           # aplicación de escritorio (PySide6)
