@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (
     QListWidget,
     QListWidgetItem,
     QPushButton,
+    QSizePolicy,
     QVBoxLayout,
     QWidget,
 )
@@ -184,6 +185,10 @@ class SelectorRuta(QWidget):
         self.campo.textChanged.connect(self.cambiada.emit)
         self.b_elegir = boton("Elegir…")
         self.b_elegir.clicked.connect(self._elegir)
+
+        # Campo y botón con la misma altura (si no, el botón sobresale o se corta)
+        for w in (self.campo, self.b_elegir):
+            w.setSizePolicy(w.sizePolicy().horizontalPolicy(), QSizePolicy.Preferred)
 
         capa = QHBoxLayout(self)
         capa.setContentsMargins(0, 0, 0, 0)

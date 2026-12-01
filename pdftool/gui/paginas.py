@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtCore import Qt, QUrl
+from PySide6.QtCore import QSize, Qt, QUrl
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
     QCheckBox,
@@ -38,6 +38,39 @@ def _info_paginas(ruta: str) -> str:
     return f"{n} página{'s' if n != 1 else ''}"
 
 
+
+class EtiquetaFila(QLabel):
+    """
+    Etiqueta de una fila de formulario centrada en vertical con su campo.
+
+    QFormLayout coloca la etiqueta arriba cuando el campo es más alto que
+    ella (p. ej. un campo con botón «Elegir…»). Esta etiqueta pide la misma
+    altura que el campo, así el texto queda a media altura.
+    """
+
+    ALTURA_MAXIMA = 64  # con campos más altos (listas...) se queda arriba
+
+    def __init__(self, texto: str, campo: QWidget):
+        super().__init__(texto)
+        self._campo = campo
+        self.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+
+    def _ajustar(self, tam: QSize) -> QSize:
+        try:
+            alto = self._campo.sizeHint().height()
+        except RuntimeError:  # el campo ya se destruyó (al cerrar)
+            return tam
+        if tam.height() < alto <= self.ALTURA_MAXIMA:
+            tam.setHeight(alto)
+        return tam
+
+    def sizeHint(self) -> QSize:  # noqa: N802 (nombre de Qt)
+        return self._ajustar(super().sizeHint())
+
+    def minimumSizeHint(self) -> QSize:  # noqa: N802
+        return self._ajustar(super().minimumSizeHint())
+
+
 class PaginaBase(QWidget):
     """Estructura común: cabecera, tarjeta con formulario, botón y estado."""
 
@@ -51,7 +84,23 @@ class PaginaBase(QWidget):
         self._tarea = None
         self._ultima_salida: Path | None = None
 
-        capa = QVBoxLayout(self)
+        # Todo el contenido va dentro de un área desplazable: si la ventana es
+        # más baja que el formulario (pantallas pequeñas o escalado de Windows
+        # al 125-150 %), aparece una barra de desplazamiento en lugar de
+        # aplastar los campos y cortar su texto.
+        self.desplazamiento = QScrollArea()
+        self.desplazamiento.setObjectName("desplazamiento_pagina")
+        self.desplazamiento.setWidgetResizable(True)
+        self.desplazamiento.setFrameShape(QFrame.NoFrame)
+        self.desplazamiento.setHorizontalScrollBarPolicy(Qt.ScrollBarAsNeeded)
+        contenido = QWidget()
+        contenido.setObjectName("contenido_pagina")
+        self.desplazamiento.setWidget(contenido)
+        exterior = QVBoxLayout(self)
+        exterior.setContentsMargins(0, 0, 0, 0)
+        exterior.addWidget(self.desplazamiento)
+
+        capa = QVBoxLayout(contenido)
         capa.setContentsMargins(32, 28, 32, 28)
         capa.setSpacing(16)
 
@@ -109,7 +158,10 @@ class PaginaBase(QWidget):
 
     # ----- Utilidades -----
     def _fila(self, etiqueta: str, widget: QWidget) -> QWidget:
-        self.formulario.addRow(etiqueta, widget)
+        if etiqueta:
+            self.formulario.addRow(EtiquetaFila(etiqueta, widget), widget)
+        else:
+            self.formulario.addRow("", widget)
         return widget
 
     def _mostrar(self, mensaje: str, tipo: str) -> None:
@@ -747,7 +799,7 @@ class PaginaFormulario(_PaginaUnPdf):
             entrada = self._crear_entrada(campo)
             entrada.setEnabled(not campo.solo_lectura)
             self._entradas[campo.nombre] = entrada
-            self.capa_campos.addRow(campo.nombre, entrada)
+            self.capa_campos.addRow(EtiquetaFila(campo.nombre, entrada), entrada)
         self.info.setText(self.info.text() + f" · {len(campos)} campo{'s' if len(campos) != 1 else ''}")
 
     def _crear_entrada(self, campo: formularios.CampoFormulario) -> QWidget:
