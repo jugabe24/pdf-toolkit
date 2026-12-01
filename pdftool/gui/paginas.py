@@ -656,6 +656,62 @@ class PaginaFormulario(_PaginaUnPdf):
         return lambda: formularios.rellenar_formulario(entrada, valores, salida, aplanar=aplanar)
 
 
+class PaginaProteger(_PaginaUnPdf):
+    titulo = "Proteger con contraseña"
+    icono = "🔒"
+    subtitulo = "Crea una copia del PDF que pide contraseña para abrirse (cifrado AES-256)."
+    texto_boton = "Proteger"
+    sufijo_salida = "_protegido.pdf"
+
+    def construir_opciones(self) -> None:
+        self.contrasena = QLineEdit()
+        self.contrasena.setEchoMode(QLineEdit.Password)
+        self.contrasena.setPlaceholderText("Contraseña")
+        self._fila("Contraseña", self.contrasena)
+        self.repetir = QLineEdit()
+        self.repetir.setEchoMode(QLineEdit.Password)
+        self.repetir.setPlaceholderText("Repite la contraseña")
+        self._fila("Repetir", self.repetir)
+
+    def preparar(self):
+        entrada, salida = self._rutas()
+        contrasena = _requerir(self.contrasena.text(), "Escribe una contraseña.")
+        if contrasena != self.repetir.text():
+            raise PdfToolError("Las contraseñas no coinciden.")
+        return lambda: core.proteger_pdf(entrada, contrasena, salida)
+
+
+class PaginaQuitarContrasena(_PaginaUnPdf):
+    titulo = "Quitar contraseña"
+    icono = "🔓"
+    subtitulo = "Crea una copia sin contraseña de un PDF protegido. Necesitas saber la contraseña."
+    texto_boton = "Quitar contraseña"
+    sufijo_salida = "_desbloqueado.pdf"
+
+    def construir_opciones(self) -> None:
+        self.contrasena = QLineEdit()
+        self.contrasena.setEchoMode(QLineEdit.Password)
+        self.contrasena.setPlaceholderText("Contraseña actual del PDF")
+        self._fila("Contraseña", self.contrasena)
+
+    def _entrada_cambiada(self, texto: str) -> None:
+        super()._entrada_cambiada(texto)
+        ruta = Path(texto.strip().strip('"'))
+        if not ruta.is_file():
+            return
+        try:
+            protegido = core.esta_protegido(ruta)
+        except PdfToolError as e:
+            self.info.setText(f"⚠ {e}")
+            return
+        self.info.setText("🔒 Protegido con contraseña" if protegido else "⚠ Este PDF no tiene contraseña")
+
+    def preparar(self):
+        entrada, salida = self._rutas()
+        contrasena = _requerir(self.contrasena.text(), "Escribe la contraseña del PDF.")
+        return lambda: core.quitar_contrasena(entrada, contrasena, salida)
+
+
 PAGINAS = [
     PaginaUnir,
     PaginaSeparar,
@@ -668,4 +724,6 @@ PAGINAS = [
     PaginaImagenesAPdf,
     PaginaPdfAImagenes,
     PaginaFormulario,
+    PaginaProteger,
+    PaginaQuitarContrasena,
 ]

@@ -13,6 +13,7 @@ Ejemplos:
 from __future__ import annotations
 
 import argparse
+import getpass
 import sys
 from pathlib import Path
 from typing import Sequence
@@ -130,6 +131,24 @@ def _cmd_rellenar(args: argparse.Namespace) -> list[Path]:
         raise PdfToolError("Indica los valores con -j valores.json o -v CAMPO=VALOR.")
     salida = args.salida or _junto_a(args.archivo, "_rellenado")
     return [formularios.rellenar_formulario(args.archivo, valores, salida, aplanar=args.aplanar)]
+def _contrasena(args: argparse.Namespace, confirmar: bool) -> str:
+    """Usa -c si se ha dado; si no, la pide por teclado sin mostrarla."""
+    if args.contrasena:
+        return args.contrasena
+    contrasena = getpass.getpass("Contraseña: ")
+    if confirmar and contrasena != getpass.getpass("Repite la contraseña: "):
+        raise PdfToolError("Las contraseñas no coinciden.")
+    return contrasena
+
+
+def _cmd_proteger(args: argparse.Namespace) -> list[Path]:
+    salida = args.salida or _junto_a(args.archivo, "_protegido")
+    return [core.proteger_pdf(args.archivo, _contrasena(args, confirmar=True), salida)]
+
+
+def _cmd_quitar_contrasena(args: argparse.Namespace) -> list[Path]:
+    salida = args.salida or _junto_a(args.archivo, "_desbloqueado")
+    return [core.quitar_contrasena(args.archivo, _contrasena(args, confirmar=False), salida)]
 
 
 def _cmd_info(args: argparse.Namespace) -> list[Path]:
@@ -145,7 +164,7 @@ def crear_parser() -> argparse.ArgumentParser:
     """Construye el analizador de argumentos con todos los subcomandos."""
     parser = argparse.ArgumentParser(
         prog="pdftool",
-        description="PDF Toolkit: une, separa, extrae, rota, numera, comprime, convierte PDFs y rellena formularios.",
+        description="PDF Toolkit: une, separa, extrae, rota, numera, comprime, convierte y protege PDFs y rellena formularios.",
         epilog="Los rangos de páginas empiezan en 1. Ejemplos: '1-3, 5', '8-' (de la 8 al final).",
     )
     parser.add_argument(
@@ -245,6 +264,19 @@ def crear_parser() -> argparse.ArgumentParser:
                    help="Convierte los campos en texto fijo (ya no se podrán editar).")
     p.add_argument("-o", "--salida", help="PDF resultante (por defecto <nombre>_rellenado.pdf).")
     p.set_defaults(func=_cmd_rellenar)
+    p = sub.add_parser("proteger", help="Protege un PDF con contraseña (AES-256).")
+    p.add_argument("archivo", help="PDF a proteger.")
+    p.add_argument("-c", "--contrasena",
+                   help="Contraseña (si no la pones, se pide sin mostrarla en pantalla).")
+    p.add_argument("-o", "--salida", help="PDF resultante (por defecto <nombre>_protegido.pdf).")
+    p.set_defaults(func=_cmd_proteger)
+
+    p = sub.add_parser("quitar-contrasena", help="Quita la contraseña de un PDF (hay que saberla).")
+    p.add_argument("archivo", help="PDF protegido.")
+    p.add_argument("-c", "--contrasena",
+                   help="Contraseña actual (si no la pones, se pide sin mostrarla en pantalla).")
+    p.add_argument("-o", "--salida", help="PDF resultante (por defecto <nombre>_desbloqueado.pdf).")
+    p.set_defaults(func=_cmd_quitar_contrasena)
 
     p = sub.add_parser("info", help="Muestra el número de páginas de un PDF.")
     p.add_argument("archivo", help="PDF a consultar.")

@@ -626,6 +626,60 @@ def miniaturas(ruta: str | Path, alto: int = 180) -> list[Image.Image]:
     return imagenes
 
 
+def esta_protegido(ruta: str | Path) -> bool:
+    """Indica si un PDF está protegido con contraseña (cifrado)."""
+    ruta = _comprobar_existe(ruta)
+    try:
+        return PdfReader(ruta).is_encrypted
+    except Exception as e:
+        raise PdfToolError(f"No se puede leer '{ruta.name}' como PDF: {e}") from e
+
+
+def proteger_pdf(ruta: str | Path, contrasena: str, salida: str | Path) -> Path:
+    """
+    Crea una copia del PDF protegida con contraseña (cifrado AES-256).
+    Hará falta la contraseña para abrirlo.
+    """
+    if not contrasena:
+        raise PdfToolError("Escribe una contraseña.")
+    lector = _abrir_pdf(ruta)
+
+    escritor = PdfWriter(clone_from=lector)
+    try:
+        escritor.encrypt(user_password=contrasena, owner_password=contrasena, algorithm="AES-256")
+    except Exception as e:  # p. ej. falta la librería 'cryptography'
+        raise PdfToolError(f"No se ha podido cifrar el PDF: {e}") from e
+
+    salida = _preparar_salida(salida)
+    with open(salida, "wb") as f:
+        escritor.write(f)
+    return salida
+
+
+def quitar_contrasena(ruta: str | Path, contrasena: str, salida: str | Path) -> Path:
+    """Crea una copia sin contraseña de un PDF protegido (hay que saber la contraseña)."""
+    ruta = _comprobar_existe(ruta)
+    try:
+        lector = PdfReader(ruta)
+    except Exception as e:
+        raise PdfToolError(f"No se puede leer '{ruta.name}' como PDF: {e}") from e
+    if not lector.is_encrypted:
+        raise PdfToolError(f"'{ruta.name}' no está protegido con contraseña.")
+
+    try:
+        resultado = lector.decrypt(contrasena or "")
+    except Exception as e:
+        raise PdfToolError(f"No se ha podido descifrar '{ruta.name}': {e}") from e
+    if not resultado:
+        raise PdfToolError("La contraseña no es correcta.")
+
+    escritor = PdfWriter(clone_from=lector)
+    salida = _preparar_salida(salida)
+    with open(salida, "wb") as f:
+        escritor.write(f)
+    return salida
+
+
 def es_imagen(ruta: str | Path) -> bool:
     return Path(ruta).suffix.lower() in FORMATOS_IMAGEN
 

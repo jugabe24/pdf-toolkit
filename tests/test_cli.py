@@ -171,3 +171,29 @@ def test_numerar_posicion_no_valida(tmp_path):
     doc = crear_pdf(tmp_path / "doc.pdf", paginas=1)
     with pytest.raises(SystemExit):
         ejecutar("numerar", doc, "--posicion", "centro")
+
+
+# ---------- proteger / quitar-contrasena ----------
+def test_proteger_y_quitar_contrasena(tmp_path, capsys):
+    doc = crear_pdf(tmp_path / "doc.pdf", paginas=2, ancho=100)
+    assert ejecutar("proteger", doc, "-c", "clave") == 0
+    protegido = tmp_path / "doc_protegido.pdf"
+    assert PdfReader(protegido).is_encrypted
+
+    assert ejecutar("quitar-contrasena", protegido, "-c", "mala") == 1
+    assert "no es correcta" in capsys.readouterr().err
+
+    assert ejecutar("quitar-contrasena", protegido, "-c", "clave") == 0
+    assert anchos(tmp_path / "doc_protegido_desbloqueado.pdf") == [100, 101]
+
+
+def test_proteger_pide_contrasena_si_no_se_da(tmp_path, monkeypatch, capsys):
+    doc = crear_pdf(tmp_path / "doc.pdf")
+    respuestas = iter(["uno", "dos"])
+    monkeypatch.setattr(cli.getpass, "getpass", lambda _: next(respuestas))
+    assert ejecutar("proteger", doc) == 1
+    assert "no coinciden" in capsys.readouterr().err
+
+    monkeypatch.setattr(cli.getpass, "getpass", lambda _: "igual")
+    assert ejecutar("proteger", doc, "-o", tmp_path / "p.pdf") == 0
+    assert PdfReader(tmp_path / "p.pdf").decrypt("igual")
