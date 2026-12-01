@@ -23,6 +23,7 @@ La interfaz usa un tema verde con fuentes propias (Outfit y Plus Jakarta Sans), 
 | Rotar páginas (todas o algunas) | ✅ | `rotar` |
 | Imágenes (JPG, PNG, WEBP...) -> PDF | ✅ | `imagenes-a-pdf` |
 | PDF -> imágenes (PNG / JPG) | ✅ | `pdf-a-imagenes` |
+| Rellenar formularios PDF (texto, casillas, listas), con opción de aplanar | ✅ | `campos`, `rellenar` |
 | Ver el número de páginas | ✅ | `info` |
 
 ## Tecnologías
@@ -102,11 +103,24 @@ python -m pdftool rotar escaneo.pdf 90 -p "2, 4" -o escaneo_ok.pdf   # -90 = ant
 python -m pdftool imagenes-a-pdf foto1.jpg foto2.png -o fotos.pdf
 python -m pdftool pdf-a-imagenes informe.pdf -d imagenes/ -f jpg --dpi 300
 python -m pdftool info informe.pdf
+python -m pdftool campos solicitud.pdf                       # lista los campos del formulario
+python -m pdftool rellenar solicitud.pdf -j datos.json -o hecho.pdf
+python -m pdftool rellenar solicitud.pdf -v "Nombre=Ana" -v "Acepto=sí" --aplanar
 python -m pdftool --help            # ayuda general
 python -m pdftool rotar --help      # ayuda de un comando
 ```
 
 `-o` / `-d` son opcionales: si no los pones, el resultado se guarda junto al archivo original (`informe_rotado.pdf`, `informe_paginas/`...).
+
+### Rellenar formularios
+
+`campos` muestra el nombre, el tipo y las opciones de cada campo. Con esos nombres escribe un JSON:
+
+```json
+{"Nombre": "Ana Pérez", "Acepto": true, "Pais": "Chile", "Talla": "M"}
+```
+
+Las casillas aceptan `true`/`false` (o `sí`/`no`), y los desplegables y botones de opción, una de sus opciones. Los campos que no pongas se quedan como estaban; `-v CAMPO=VALOR` tiene prioridad sobre el JSON. Con `--aplanar` los valores pasan a ser parte fija de la página y el formulario ya no se puede editar. En la aplicación de escritorio, la sección **Rellenar formulario** muestra los campos del PDF para escribirlos directamente.
 
 Si instalas el proyecto con `pip install .`, tendrás además los comandos `pdftool ...` (terminal) y `pdf-toolkit` (abre la ventana).
 
@@ -133,6 +147,7 @@ Los tests de la interfaz se ejecutan sin abrir ventanas. En Linux sin escritorio
 pdf-toolkit/
 ├── pdftool/
 │   ├── core.py        # lógica: unir, separar, convertir...
+│   ├── formularios.py # lógica: leer y rellenar formularios PDF
 │   ├── cli.py         # línea de comandos
 │   ├── __main__.py    # python -m pdftool
 │   ├── gui/           # aplicación de escritorio (PySide6)

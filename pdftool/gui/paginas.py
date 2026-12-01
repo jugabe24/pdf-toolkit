@@ -7,6 +7,7 @@ from pathlib import Path
 from PySide6.QtCore import Qt, QUrl
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
+    QCheckBox,
     QComboBox,
     QFormLayout,
     QFrame,
@@ -14,11 +15,12 @@ from PySide6.QtWidgets import (
     QLabel,
     QLineEdit,
     QProgressBar,
+    QScrollArea,
     QVBoxLayout,
     QWidget,
 )
 
-from pdftool import core
+from pdftool import core, formularios
 from pdftool.core import PdfToolError
 
 from . import tema, worker
@@ -355,6 +357,105 @@ class PaginaPdfAImagenes(_PaginaUnPdf):
         return lambda: core.pdf_a_imagenes(entrada, carpeta, formato=formato, dpi=dpi)
 
 
+class PaginaFormulario(_PaginaUnPdf):
+    titulo = "Rellenar formulario"
+    icono = "📝"
+    subtitulo = "Abre un PDF con formulario, escribe los valores de sus campos y guarda una copia rellenada."
+    texto_boton = "Guardar rellenado"
+    sufijo_salida = "_rellenado.pdf"
+
+    SIN_ELEGIR = "(sin elegir)"
+
+    def construir_opciones(self) -> None:
+        self._entradas: dict[str, QWidget] = {}
+        self._campos: dict[str, formularios.CampoFormulario] = {}
+        self.contenedor = QWidget()
+        self.capa_campos = QFormLayout(self.contenedor)
+        self.capa_campos.setLabelAlignment(Qt.AlignRight | Qt.AlignVCenter)
+        self.capa_campos.setSpacing(10)
+        self.desplazable = QScrollArea()
+        self.desplazable.setWidgetResizable(True)
+        self.desplazable.setFrameShape(QFrame.NoFrame)
+        self.desplazable.setWidget(self.contenedor)
+        self.desplazable.setMinimumHeight(160)
+        self.formulario.addRow(self.desplazable)
+        self.aplanar = QCheckBox("Aplanar (los campos quedan fijos y ya no se pueden editar)")
+        self._fila("", self.aplanar)
+        self._vaciar_campos("Elige un PDF para ver sus campos.")
+
+    def _vaciar_campos(self, aviso: str = "") -> None:
+        while self.capa_campos.rowCount():
+            self.capa_campos.removeRow(0)
+        self._entradas.clear()
+        self._campos.clear()
+        if aviso:
+            etiqueta = QLabel(aviso)
+            etiqueta.setObjectName("subtitulo")
+            etiqueta.setWordWrap(True)
+            self.capa_campos.addRow(etiqueta)
+
+    def _entrada_cambiada(self, texto: str) -> None:
+        super()._entrada_cambiada(texto)
+        ruta = Path(texto.strip().strip('"'))
+        if not ruta.is_file():
+            self._vaciar_campos("Elige un PDF para ver sus campos.")
+            return
+        try:
+            campos = formularios.leer_campos(ruta)
+        except PdfToolError as e:
+            self._vaciar_campos(f"⚠ {e}")
+            return
+        self._vaciar_campos()
+        for campo in campos:
+            self._campos[campo.nombre] = campo
+            entrada = self._crear_entrada(campo)
+            entrada.setEnabled(not campo.solo_lectura)
+            self._entradas[campo.nombre] = entrada
+            self.capa_campos.addRow(campo.nombre, entrada)
+        self.info.setText(self.info.text() + f" · {len(campos)} campo{'s' if len(campos) != 1 else ''}")
+
+    def _crear_entrada(self, campo: formularios.CampoFormulario) -> QWidget:
+        if campo.tipo == formularios.CASILLA:
+            casilla = QCheckBox()
+            casilla.setChecked(bool(campo.valor))
+            return casilla
+        if campo.tipo in (formularios.LISTA, formularios.RADIO):
+            lista = QComboBox()
+            lista.setEditable(campo.editable)
+            lista.addItem(self.SIN_ELEGIR if not campo.editable else "")
+            lista.addItems(campo.opciones)
+            if campo.valor:
+                if lista.findText(str(campo.valor)) < 0:
+                    lista.addItem(str(campo.valor))
+                lista.setCurrentText(str(campo.valor))
+            return lista
+        linea = QLineEdit(str(campo.valor))
+        return linea
+
+    def valores(self) -> dict[str, str | bool]:
+        """Valores escritos en la pantalla (solo los campos que se pueden editar)."""
+        resultado: dict[str, str | bool] = {}
+        for nombre, entrada in self._entradas.items():
+            if self._campos[nombre].solo_lectura:
+                continue
+            if isinstance(entrada, QCheckBox):
+                resultado[nombre] = entrada.isChecked()
+            elif isinstance(entrada, QComboBox):
+                texto = entrada.currentText()
+                resultado[nombre] = "" if texto == self.SIN_ELEGIR else texto
+            else:
+                resultado[nombre] = entrada.text()
+        return resultado
+
+    def preparar(self):
+        entrada, salida = self._rutas()
+        if not self._entradas:
+            raise PdfToolError("Este PDF no tiene campos de formulario para rellenar.")
+        valores = self.valores()
+        aplanar = self.aplanar.isChecked()
+        return lambda: formularios.rellenar_formulario(entrada, valores, salida, aplanar=aplanar)
+
+
 PAGINAS = [
     PaginaUnir,
     PaginaSeparar,
@@ -363,4 +464,5 @@ PAGINAS = [
     PaginaRotar,
     PaginaImagenesAPdf,
     PaginaPdfAImagenes,
+    PaginaFormulario,
 ]

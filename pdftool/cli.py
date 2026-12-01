@@ -17,7 +17,7 @@ import sys
 from pathlib import Path
 from typing import Sequence
 
-from pdftool import __version__, core
+from pdftool import __version__, core, formularios
 from pdftool.core import PdfToolError
 
 
@@ -74,6 +74,30 @@ def _cmd_pdf_a_imagenes(args: argparse.Namespace) -> list[Path]:
     return core.pdf_a_imagenes(args.archivo, carpeta, formato=args.formato, dpi=args.dpi)
 
 
+def _cmd_campos(args: argparse.Namespace) -> list[Path]:
+    for campo in formularios.leer_campos(args.archivo):
+        valor = ("sí" if campo.valor else "no") if campo.tipo == formularios.CASILLA else campo.valor
+        detalle = f" [{' | '.join(campo.opciones)}]" if campo.opciones and campo.tipo != formularios.CASILLA else ""
+        bloqueo = " (solo lectura)" if campo.solo_lectura else ""
+        print(f"{campo.nombre} ({campo.tipo}){detalle}{bloqueo}: {valor}")
+    return []
+
+
+def _cmd_rellenar(args: argparse.Namespace) -> list[Path]:
+    valores: dict[str, str | bool] = {}
+    if args.json:
+        valores.update(formularios.leer_valores_json(args.json))
+    for par in args.valor or []:
+        nombre, separador, valor = par.partition("=")
+        if not separador or not nombre.strip():
+            raise PdfToolError(f"Valor no válido: '{par}'. Usa CAMPO=VALOR.")
+        valores[nombre.strip()] = valor
+    if not valores:
+        raise PdfToolError("Indica los valores con -j valores.json o -v CAMPO=VALOR.")
+    salida = args.salida or _junto_a(args.archivo, "_rellenado")
+    return [formularios.rellenar_formulario(args.archivo, valores, salida, aplanar=args.aplanar)]
+
+
 def _cmd_info(args: argparse.Namespace) -> list[Path]:
     paginas = core.contar_paginas(args.archivo)
     print(f"{Path(args.archivo).name}: {paginas} página{'s' if paginas != 1 else ''}")
@@ -87,7 +111,7 @@ def crear_parser() -> argparse.ArgumentParser:
     """Construye el analizador de argumentos con todos los subcomandos."""
     parser = argparse.ArgumentParser(
         prog="pdftool",
-        description="PDF Toolkit: une, separa, extrae, rota y convierte PDFs.",
+        description="PDF Toolkit: une, separa, extrae, rota, convierte PDFs y rellena formularios.",
         epilog="Los rangos de páginas empiezan en 1. Ejemplos: '1-3, 5', '8-' (de la 8 al final).",
     )
     parser.add_argument(
@@ -138,6 +162,20 @@ def crear_parser() -> argparse.ArgumentParser:
     p.add_argument("--dpi", type=int, default=150,
                    help="Calidad: 72 pantalla, 150 normal, 300 impresión (por defecto 150).")
     p.set_defaults(func=_cmd_pdf_a_imagenes)
+
+    p = sub.add_parser("campos", help="Lista los campos de un formulario PDF.")
+    p.add_argument("archivo", help="PDF con formulario.")
+    p.set_defaults(func=_cmd_campos)
+
+    p = sub.add_parser("rellenar", help="Rellena un formulario PDF.")
+    p.add_argument("archivo", help="PDF con formulario.")
+    p.add_argument("-j", "--json", help='JSON con los valores: {"Nombre": "Ana", "Acepto": true}.')
+    p.add_argument("-v", "--valor", action="append", metavar="CAMPO=VALOR",
+                   help="Valor de un campo (se puede repetir; tiene prioridad sobre el JSON).")
+    p.add_argument("--aplanar", action="store_true",
+                   help="Convierte los campos en texto fijo (ya no se podrán editar).")
+    p.add_argument("-o", "--salida", help="PDF resultante (por defecto <nombre>_rellenado.pdf).")
+    p.set_defaults(func=_cmd_rellenar)
 
     p = sub.add_parser("info", help="Muestra el número de páginas de un PDF.")
     p.add_argument("archivo", help="PDF a consultar.")
