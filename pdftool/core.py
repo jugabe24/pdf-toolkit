@@ -10,6 +10,7 @@ y reutilizar desde cualquier interfaz (escritorio, terminal, web...).
 from __future__ import annotations
 
 import io
+import shutil
 from pathlib import Path
 from typing import Iterable, Sequence
 
@@ -21,6 +22,13 @@ from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject
 
 # Formatos de imagen que aceptamos para convertir a PDF
 FORMATOS_IMAGEN = {".jpg", ".jpeg", ".png", ".bmp", ".gif", ".tif", ".tiff", ".webp"}
+
+# Niveles de compresión: (resolución máxima de las imágenes en ppp, calidad JPEG)
+NIVELES_COMPRESION = {
+    "baja": (200, 85),   # casi sin pérdida visible
+    "media": (150, 70),  # buen equilibrio para leer en pantalla e imprimir
+    "alta": (96, 50),    # el archivo más pequeño, para enviar por correo
+}
 
 
 class PdfToolError(Exception):
@@ -286,6 +294,103 @@ def rotar_paginas(
     with open(salida, "wb") as f:
         escritor.write(f)
     return salida
+
+
+def _recomprimir_imagen(imagen, ancho_pt: float, alto_pt: float, dpi: int, calidad: int) -> bool:
+    """
+    Reduce la resolución y recomprime como JPEG una imagen de una página.
+    Devuelve True si la ha sustituido (solo si así ocupa menos que antes).
+    """
+    objeto = imagen.indirect_reference.get_object() if imagen.indirect_reference else None
+    if objeto is None or "/SMask" in objeto or "/Mask" in objeto:
+        return False  # imágenes inline o con transparencia: se dejan como están
+    pil = imagen.image
+    if pil is None or pil.mode not in ("RGB", "L"):
+        return False  # CMYK, paletas, 1 bit...: recomprimirlas podría cambiar los colores
+
+    # Tamaño máximo en píxeles si la imagen ocupara toda la página a 'dpi'
+    max_ancho = max(1, round(ancho_pt / 72 * dpi))
+    max_alto = max(1, round(alto_pt / 72 * dpi))
+    escala = min(1.0, max_ancho / pil.width, max_alto / pil.height)
+    if escala < 1.0:
+        nuevo = (max(1, round(pil.width * escala)), max(1, round(pil.height * escala)))
+        pil = pil.resize(nuevo, Image.LANCZOS)
+
+    buffer = io.BytesIO()
+    pil.save(buffer, format="JPEG", quality=calidad, optimize=True)
+    tamano_original = len(getattr(objeto, "_data", b"") or b"")
+    if tamano_original and len(buffer.getvalue()) >= tamano_original:
+        return False
+    imagen.replace(pil, quality=calidad)
+    return True
+
+
+def comprimir_pdf(ruta: str | Path, salida: str | Path, nivel: str = "media") -> Path:
+    """
+    Reduce el tamaño de un PDF: baja la resolución de las imágenes, las
+    recomprime como JPEG, comprime el contenido de las páginas y elimina
+    objetos repetidos. Niveles: "baja", "media" o "alta" (más compresión,
+    menos calidad). Si el resultado no ocupa menos, se guarda una copia
+    del original para no empeorarlo.
+    """
+    nivel = nivel.lower()
+    if nivel not in NIVELES_COMPRESION:
+        raise PdfToolError(f"Nivel de compresión no válido: '{nivel}'. Usa baja, media o alta.")
+    dpi, calidad = NIVELES_COMPRESION[nivel]
+
+    ruta = Path(ruta)
+    lector = _abrir_pdf(ruta)
+    try:
+        escritor = PdfWriter(clone_from=lector)
+        for pagina in escritor.pages:
+            ancho = float(pagina.mediabox.width)
+            alto = float(pagina.mediabox.height)
+            try:
+                imagenes = list(pagina.images)
+            except Exception:
+                imagenes = []  # alguna imagen rara que pypdf no sabe leer
+            for imagen in imagenes:
+                try:
+                    _recomprimir_imagen(imagen, ancho, alto, dpi, calidad)
+                except Exception:
+                    continue  # si una imagen falla, se queda como estaba
+            pagina.compress_content_streams()
+        escritor.compress_identical_objects()  # por defecto quita duplicados y huérfanos
+        buffer = io.BytesIO()
+        escritor.write(buffer)
+    except PdfToolError:
+        raise
+    except Exception as e:
+        raise PdfToolError(f"No se ha podido comprimir '{ruta.name}': {e}") from e
+
+    salida = _preparar_salida(salida)
+    if len(buffer.getvalue()) < ruta.stat().st_size:
+        salida.write_bytes(buffer.getvalue())
+    elif salida.resolve() != ruta.resolve():
+        shutil.copyfile(ruta, salida)  # ya estaba optimizado: no lo hacemos más grande
+    return salida
+
+
+def tamano_legible(num_bytes: int) -> str:
+    """1536 -> '1,5 KB'. Para mostrar tamaños de archivo a una persona."""
+    tamano = float(num_bytes)
+    for unidad in ("bytes", "KB", "MB"):
+        if tamano < 1024 or unidad == "MB":
+            break
+        tamano /= 1024
+    if unidad == "bytes":
+        return f"{int(tamano)} bytes"
+    return f"{tamano:.1f} {unidad}".replace(".", ",")
+
+
+def resumen_compresion(original: str | Path, comprimido: str | Path) -> str:
+    """Texto como '2,3 MB → 0,8 MB (−65 %)'."""
+    antes = Path(original).stat().st_size
+    despues = Path(comprimido).stat().st_size
+    ahorro = round((1 - despues / antes) * 100) if antes else 0
+    if ahorro <= 0:
+        return f"{tamano_legible(despues)} (ya estaba optimizado, sin cambios)"
+    return f"{tamano_legible(antes)} → {tamano_legible(despues)} (−{ahorro} %)"
 
 
 # --------------------------------------------------------------------------- #
