@@ -85,6 +85,21 @@ def test_pdf_a_imagenes_desde_la_interfaz(app, tmp_path):
     assert sorted(f.name for f in (tmp_path / "doc_imagenes").iterdir()) == ["doc_p1.jpg", "doc_p2.jpg"]
 
 
+def test_numerar_desde_la_interfaz(app, tmp_path):
+    from pypdf import PdfReader
+
+    doc = crear_pdf(tmp_path / "doc.pdf", paginas=2)
+    p = paginas.PaginaNumerar()
+    p.entrada.fijar(doc)
+    assert p.salida.ruta().endswith("doc_numerado.pdf")
+    p.formato.setCurrentText("{n} / {total}")
+    p.encabezado.setText("Mi informe")
+    p.ejecutar()
+    esperar()
+    textos = [pg.extract_text() for pg in PdfReader(tmp_path / "doc_numerado.pdf").pages]
+    assert textos == ["Mi informe\n1 / 2", "Mi informe\n2 / 2"]
+
+
 def test_proteger_y_quitar_desde_la_interfaz(app, tmp_path):
     doc = crear_pdf(tmp_path / "doc.pdf", paginas=2)
     p = paginas.PaginaProteger()
