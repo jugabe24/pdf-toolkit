@@ -65,6 +65,16 @@ def _cmd_rotar(args: argparse.Namespace) -> list[Path]:
     return [core.rotar_paginas(args.archivo, args.grados, salida, rangos=args.paginas)]
 
 
+def _cmd_reordenar(args: argparse.Namespace) -> list[Path]:
+    salida = args.salida or _junto_a(args.archivo, "_reordenado")
+    return [core.reordenar_paginas(args.archivo, args.orden, salida)]
+
+
+def _cmd_eliminar(args: argparse.Namespace) -> list[Path]:
+    salida = args.salida or _junto_a(args.archivo, "_sin_paginas")
+    return [core.eliminar_paginas(args.archivo, args.paginas, salida)]
+
+
 def _cmd_comprimir(args: argparse.Namespace) -> list[Path]:
     salida = args.salida or _junto_a(args.archivo, "_comprimido")
     creado = core.comprimir_pdf(args.archivo, salida, nivel=args.nivel)
@@ -170,12 +180,25 @@ def crear_parser() -> argparse.ArgumentParser:
     p.add_argument("-o", "--salida", help="PDF resultante (por defecto <nombre>_rotado.pdf).")
     p.set_defaults(func=_cmd_rotar)
 
+    p = sub.add_parser("reordenar", help="Cambia el orden de las páginas (las no indicadas se quitan).")
+    p.add_argument("archivo", help="PDF de origen.")
+    p.add_argument("orden", help="Nuevo orden, p. ej. \"3, 1-2, 4-\".")
+    p.add_argument("-o", "--salida", help="PDF resultante (por defecto <nombre>_reordenado.pdf).")
+    p.set_defaults(func=_cmd_reordenar)
+
+    p = sub.add_parser("eliminar", help="Quita páginas de un PDF.")
+    p.add_argument("archivo", help="PDF de origen.")
+    p.add_argument("paginas", help="Páginas a quitar, p. ej. \"2, 5-7\".")
+    p.add_argument("-o", "--salida", help="PDF resultante (por defecto <nombre>_sin_paginas.pdf).")
+    p.set_defaults(func=_cmd_eliminar)
+
     p = sub.add_parser("comprimir", help="Reduce el tamaño de un PDF.")
     p.add_argument("archivo", help="PDF a comprimir.")
     p.add_argument("-n", "--nivel", choices=list(core.NIVELES_COMPRESION), default="media",
                    help="baja = más calidad, alta = archivo más pequeño (por defecto media).")
     p.add_argument("-o", "--salida", help="PDF resultante (por defecto <nombre>_comprimido.pdf).")
     p.set_defaults(func=_cmd_comprimir)
+
     p = sub.add_parser("numerar", help="Añade números de página, encabezado y pie.")
     p.add_argument("archivo", help="PDF a numerar.")
     p.add_argument("-f", "--formato", default="Página {n} de {total}",
