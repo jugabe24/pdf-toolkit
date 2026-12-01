@@ -21,13 +21,14 @@ La interfaz usa un tema verde con fuentes propias (Outfit y Plus Jakarta Sans), 
 | Dividir un PDF por rangos (`1-3, 4-10`) | ✅ | `dividir` |
 | Extraer páginas concretas a un nuevo PDF | ✅ | `extraer` |
 | Rotar páginas (todas o algunas) | ✅ | `rotar` |
+| Comprimir un PDF (reducir su tamaño) | ✅ | `comprimir` |
 | Imágenes (JPG, PNG, WEBP...) -> PDF | ✅ | `imagenes-a-pdf` |
 | PDF -> imágenes (PNG / JPG) | ✅ | `pdf-a-imagenes` |
 | Ver el número de páginas | ✅ | `info` |
 
 ## Tecnologías
 
-- [pypdf](https://github.com/py-pdf/pypdf): unir, separar y rotar
+- [pypdf](https://github.com/py-pdf/pypdf): unir, separar, rotar y comprimir
 - [img2pdf](https://gitlab.mister-muffin.de/josch/img2pdf): imágenes -> PDF sin pérdida de calidad
 - [pypdfium2](https://github.com/pypdfium2-team/pypdfium2): PDF -> imágenes
 - [Pillow](https://python-pillow.org/): tratamiento de imágenes
@@ -91,6 +92,16 @@ Se abre una ventana con una barra lateral. Para cada operación:
 
 En *Dividir por rangos* cada rango genera un PDF distinto; en *Extraer páginas* todo va a un único PDF.
 
+**Niveles de compresión** (*Comprimir PDF* / `comprimir -n`):
+
+| Nivel | Imágenes | Para qué |
+|---|---|---|
+| `baja` | hasta 200 ppp, calidad JPEG 85 | casi sin pérdida visible |
+| `media` (por defecto) | hasta 150 ppp, calidad JPEG 70 | leer en pantalla e imprimir |
+| `alta` | hasta 96 ppp, calidad JPEG 50 | el archivo más pequeño, para enviar por correo |
+
+Comprimir ahorra sobre todo en PDFs con fotos o escaneos; en PDFs que son solo texto la mejora es pequeña. Las imágenes con transparencia se dejan intactas, y si el resultado no ocupa menos que el original se guarda una copia sin cambios.
+
 ## Usar desde la terminal
 
 ```bash
@@ -99,6 +110,7 @@ python -m pdftool separar informe.pdf -d paginas/
 python -m pdftool dividir libro.pdf "1-10, 11-20, 21-" -d capitulos/
 python -m pdftool extraer informe.pdf "1, 3, 5-7" -o resumen.pdf
 python -m pdftool rotar escaneo.pdf 90 -p "2, 4" -o escaneo_ok.pdf   # -90 = antihorario
+python -m pdftool comprimir escaneo.pdf -n alta -o escaneo_ligero.pdf
 python -m pdftool imagenes-a-pdf foto1.jpg foto2.png -o fotos.pdf
 python -m pdftool pdf-a-imagenes informe.pdf -d imagenes/ -f jpg --dpi 300
 python -m pdftool info informe.pdf
@@ -132,7 +144,7 @@ Los tests de la interfaz se ejecutan sin abrir ventanas. En Linux sin escritorio
 ```
 pdf-toolkit/
 ├── pdftool/
-│   ├── core.py        # lógica: unir, separar, convertir...
+│   ├── core.py        # lógica: unir, separar, comprimir, convertir...
 │   ├── cli.py         # línea de comandos
 │   ├── __main__.py    # python -m pdftool
 │   ├── gui/           # aplicación de escritorio (PySide6)

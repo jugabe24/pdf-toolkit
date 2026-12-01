@@ -112,6 +112,22 @@ def test_pdf_a_imagenes(tmp_path):
 
 
 # ---------- info / versión ----------
+def test_comprimir(tmp_path, capsys):
+    from .test_core import crear_pdf_con_foto
+
+    doc = crear_pdf_con_foto(tmp_path / "foto.pdf")
+    assert ejecutar("comprimir", doc, "-n", "alta") == 0
+    salida = tmp_path / "foto_comprimido.pdf"
+    assert salida.stat().st_size < doc.stat().st_size
+    assert "→" in capsys.readouterr().out
+
+
+def test_comprimir_nivel_invalido_falla(tmp_path):
+    doc = crear_pdf(tmp_path / "doc.pdf")
+    with pytest.raises(SystemExit):
+        ejecutar("comprimir", doc, "-n", "maxima")
+
+
 def test_info(tmp_path, capsys):
     doc = crear_pdf(tmp_path / "doc.pdf", paginas=4)
     assert ejecutar("info", doc) == 0
