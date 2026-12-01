@@ -20,6 +20,7 @@ from PySide6.QtWidgets import (
 from . import tema
 
 FILTRO_PDF = "Documentos PDF (*.pdf)"
+FILTRO_TXT = "Texto (*.txt)"
 
 
 def filtro_imagenes() -> str:
@@ -201,8 +202,9 @@ class SelectorRuta(QWidget):
             r, _ = QFileDialog.getOpenFileName(self, "Elegir archivo", actual, self.filtro)
         elif self.modo == self.GUARDAR:
             r, _ = QFileDialog.getSaveFileName(self, "Guardar como", actual, self.filtro)
-            if r and self.filtro == FILTRO_PDF and not r.lower().endswith(".pdf"):
-                r += ".pdf"
+            extension = {FILTRO_PDF: ".pdf", FILTRO_TXT: ".txt"}.get(self.filtro)
+            if r and extension and not r.lower().endswith(extension):
+                r += extension
         else:
             r = QFileDialog.getExistingDirectory(self, "Elegir carpeta", actual)
         if r:

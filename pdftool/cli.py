@@ -8,16 +8,19 @@ Ejemplos:
     python -m pdftool unir a.pdf b.pdf -o unido.pdf
     python -m pdftool dividir doc.pdf "1-3, 4-" -d trozos
     python -m pdftool info doc.pdf
+    python -m pdftool metadatos doc.pdf --titulo "Informe" --autor "Ana"
+    python -m pdftool marca-agua doc.pdf -t "BORRADOR"
 """
 
 from __future__ import annotations
 
 import argparse
+import getpass
 import sys
 from pathlib import Path
 from typing import Sequence
 
-from pdftool import __version__, core
+from pdftool import __version__, core, formularios, metadatos
 from pdftool.core import PdfToolError
 
 
@@ -108,10 +111,84 @@ def _cmd_pdf_a_imagenes(args: argparse.Namespace) -> list[Path]:
     return core.pdf_a_imagenes(args.archivo, carpeta, formato=args.formato, dpi=args.dpi)
 
 
+def _cmd_campos(args: argparse.Namespace) -> list[Path]:
+    for campo in formularios.leer_campos(args.archivo):
+        valor = ("sí" if campo.valor else "no") if campo.tipo == formularios.CASILLA else campo.valor
+        detalle = f" [{' | '.join(campo.opciones)}]" if campo.opciones and campo.tipo != formularios.CASILLA else ""
+        bloqueo = " (solo lectura)" if campo.solo_lectura else ""
+        print(f"{campo.nombre} ({campo.tipo}){detalle}{bloqueo}: {valor}")
+    return []
+
+
+def _cmd_rellenar(args: argparse.Namespace) -> list[Path]:
+    valores: dict[str, str | bool] = {}
+    if args.json:
+        valores.update(formularios.leer_valores_json(args.json))
+    for par in args.valor or []:
+        nombre, separador, valor = par.partition("=")
+        if not separador or not nombre.strip():
+            raise PdfToolError(f"Valor no válido: '{par}'. Usa CAMPO=VALOR.")
+        valores[nombre.strip()] = valor
+    if not valores:
+        raise PdfToolError("Indica los valores con -j valores.json o -v CAMPO=VALOR.")
+    salida = args.salida or _junto_a(args.archivo, "_rellenado")
+    return [formularios.rellenar_formulario(args.archivo, valores, salida, aplanar=args.aplanar)]
+
+
+def _contrasena(args: argparse.Namespace, confirmar: bool) -> str:
+    """Usa -c si se ha dado; si no, la pide por teclado sin mostrarla."""
+    if args.contrasena:
+        return args.contrasena
+    contrasena = getpass.getpass("Contraseña: ")
+    if confirmar and contrasena != getpass.getpass("Repite la contraseña: "):
+        raise PdfToolError("Las contraseñas no coinciden.")
+    return contrasena
+
+
+def _cmd_proteger(args: argparse.Namespace) -> list[Path]:
+    salida = args.salida or _junto_a(args.archivo, "_protegido")
+    return [core.proteger_pdf(args.archivo, _contrasena(args, confirmar=True), salida)]
+
+
+def _cmd_quitar_contrasena(args: argparse.Namespace) -> list[Path]:
+    salida = args.salida or _junto_a(args.archivo, "_desbloqueado")
+    return [core.quitar_contrasena(args.archivo, _contrasena(args, confirmar=False), salida)]
+
+
+def _cmd_marca_agua(args: argparse.Namespace) -> list[Path]:
+    salida = args.salida or _junto_a(args.archivo, "_marca")
+    texto = args.texto.replace("\\n", "\n") if args.texto else None
+    return [core.marca_de_agua(
+        args.archivo, salida,
+        texto=texto, imagen=args.imagen,
+        opacidad=args.opacidad / 100, posicion=args.posicion,
+        rotacion=args.rotacion, tamano=args.tamano, color=args.color,
+        rangos=args.paginas,
+    )]
+
+
+def _cmd_texto(args: argparse.Namespace) -> list[Path]:
+    salida = args.salida or _junto_a(args.archivo, "_texto", ".txt")
+    return [core.extraer_texto(args.archivo, salida, ocr=args.ocr, rangos=args.paginas,
+                               idiomas=args.idiomas)]
+
+
 def _cmd_info(args: argparse.Namespace) -> list[Path]:
     paginas = core.contar_paginas(args.archivo)
     print(f"{Path(args.archivo).name}: {paginas} página{'s' if paginas != 1 else ''}")
     return []
+
+
+def _cmd_metadatos(args: argparse.Namespace) -> list[Path]:
+    cambios = {campo: getattr(args, campo) for campo in metadatos.CAMPOS}
+    if not args.borrar_todo and all(v is None for v in cambios.values()):
+        # Sin cambios: solo mostramos los metadatos actuales
+        print(Path(args.archivo).name)
+        for campo, valor in metadatos.leer_metadatos(args.archivo).items():
+            print(f"  {metadatos.ETIQUETAS[campo]}: {valor or '(vacío)'}")
+        return []
+    salida = args.salida or _junto_a(args.archivo, "_metadatos")
+    return [metadatos.editar_metadatos(args.archivo, salida, cambios, borrar_todo=args.borrar_todo)]
 
 
 # --------------------------------------------------------------------------- #
@@ -121,7 +198,7 @@ def crear_parser() -> argparse.ArgumentParser:
     """Construye el analizador de argumentos con todos los subcomandos."""
     parser = argparse.ArgumentParser(
         prog="pdftool",
-        description="PDF Toolkit: une, separa, extrae, rota, numera, comprime y convierte PDFs.",
+        description="PDF Toolkit: une, separa, extrae, rota, numera, comprime, convierte, protege y marca PDFs, extrae su texto y rellena formularios.",
         epilog="Los rangos de páginas empiezan en 1. Ejemplos: '1-3, 5', '8-' (de la 8 al final).",
     )
     parser.add_argument(
@@ -208,9 +285,81 @@ def crear_parser() -> argparse.ArgumentParser:
                    help="Calidad: 72 pantalla, 150 normal, 300 impresión (por defecto 150).")
     p.set_defaults(func=_cmd_pdf_a_imagenes)
 
+    p = sub.add_parser("campos", help="Lista los campos de un formulario PDF.")
+    p.add_argument("archivo", help="PDF con formulario.")
+    p.set_defaults(func=_cmd_campos)
+
+    p = sub.add_parser("rellenar", help="Rellena un formulario PDF.")
+    p.add_argument("archivo", help="PDF con formulario.")
+    p.add_argument("-j", "--json", help='JSON con los valores: {"Nombre": "Ana", "Acepto": true}.')
+    p.add_argument("-v", "--valor", action="append", metavar="CAMPO=VALOR",
+                   help="Valor de un campo (se puede repetir; tiene prioridad sobre el JSON).")
+    p.add_argument("--aplanar", action="store_true",
+                   help="Convierte los campos en texto fijo (ya no se podrán editar).")
+    p.add_argument("-o", "--salida", help="PDF resultante (por defecto <nombre>_rellenado.pdf).")
+    p.set_defaults(func=_cmd_rellenar)
+    p = sub.add_parser("proteger", help="Protege un PDF con contraseña (AES-256).")
+    p.add_argument("archivo", help="PDF a proteger.")
+    p.add_argument("-c", "--contrasena",
+                   help="Contraseña (si no la pones, se pide sin mostrarla en pantalla).")
+    p.add_argument("-o", "--salida", help="PDF resultante (por defecto <nombre>_protegido.pdf).")
+    p.set_defaults(func=_cmd_proteger)
+
+    p = sub.add_parser("quitar-contrasena", help="Quita la contraseña de un PDF (hay que saberla).")
+    p.add_argument("archivo", help="PDF protegido.")
+    p.add_argument("-c", "--contrasena",
+                   help="Contraseña actual (si no la pones, se pide sin mostrarla en pantalla).")
+    p.add_argument("-o", "--salida", help="PDF resultante (por defecto <nombre>_desbloqueado.pdf).")
+    p.set_defaults(func=_cmd_quitar_contrasena)
+    p = sub.add_parser("marca-agua", help="Añade una marca de agua de texto o imagen.")
+    p.add_argument("archivo", help="PDF de origen.")
+    origen = p.add_mutually_exclusive_group(required=True)
+    origen.add_argument("-t", "--texto", help="Texto de la marca (\\n para varias líneas).")
+    origen.add_argument("-i", "--imagen", help="Imagen de la marca (PNG con transparencia ideal).")
+    p.add_argument("--opacidad", type=float, default=30,
+                   help="Opacidad en %% de 1 a 100 (por defecto 30).")
+    p.add_argument("--posicion", choices=core.POSICIONES_MARCA, default="centro",
+                   help="Dónde colocarla (por defecto centro; mosaico = repetida).")
+    p.add_argument("-r", "--rotacion", type=float,
+                   help="Grados en sentido antihorario (por defecto 45 con texto y 0 con imagen).")
+    p.add_argument("-s", "--tamano", type=float,
+                   help="Texto: tamaño de letra en puntos (60). Imagen: %% del ancho de página (50).")
+    p.add_argument("-c", "--color", default="#808080",
+                   help="Color del texto, p. ej. '#c00000' o red (por defecto gris).")
+    p.add_argument("-p", "--paginas", help="Rangos donde ponerla (por defecto, todas).")
+    p.add_argument("-o", "--salida", help="PDF resultante (por defecto <nombre>_marca.pdf).")
+    p.set_defaults(func=_cmd_marca_agua)
+    p = sub.add_parser("texto", help="Guarda el texto del PDF en un .txt (con OCR opcional).")
+    p.add_argument("archivo", help="PDF de origen.")
+    p.add_argument("-o", "--salida", help="Archivo .txt resultante (por defecto <nombre>_texto.txt).")
+    p.add_argument("-p", "--paginas", help="Rangos a extraer (por defecto, todas).")
+    p.add_argument("--ocr", choices=core.MODOS_OCR, default="no",
+                   help="no: solo texto digital (por defecto); auto: OCR en páginas escaneadas; "
+                        "siempre: OCR en todas. Necesita Tesseract instalado.")
+    p.add_argument("--idiomas", default=core.IDIOMAS_OCR,
+                   help=f"Idiomas del OCR en formato Tesseract (por defecto {core.IDIOMAS_OCR}).")
+    p.set_defaults(func=_cmd_texto)
+
     p = sub.add_parser("info", help="Muestra el número de páginas de un PDF.")
     p.add_argument("archivo", help="PDF a consultar.")
     p.set_defaults(func=_cmd_info)
+
+    p = sub.add_parser(
+        "metadatos",
+        help="Muestra o cambia el título, autor y otros metadatos.",
+        description="Sin opciones muestra los metadatos. Con opciones guarda una copia cambiada; "
+                    "un valor vacío (\"\") borra ese campo.",
+    )
+    p.add_argument("archivo", help="PDF de origen.")
+    p.add_argument("--titulo", help="Nuevo título.")
+    p.add_argument("--autor", help="Nuevo autor.")
+    p.add_argument("--asunto", help="Nuevo asunto.")
+    p.add_argument("--palabras-clave", dest="palabras_clave", help="Nuevas palabras clave.")
+    p.add_argument("--creador", help="Programa creador.")
+    p.add_argument("--borrar-todo", action="store_true",
+                   help="Quita todos los metadatos (se aplican después los que indiques).")
+    p.add_argument("-o", "--salida", help="PDF resultante (por defecto <nombre>_metadatos.pdf).")
+    p.set_defaults(func=_cmd_metadatos)
 
     return parser
 

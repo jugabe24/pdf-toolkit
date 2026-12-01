@@ -159,6 +159,32 @@ def test_sin_subcomando_falla():
     assert salida.value.code == 2
 
 
+# ---------- marca-agua ----------
+def test_marca_agua_texto(tmp_path):
+    doc = crear_pdf(tmp_path / "doc.pdf", paginas=2)
+    assert ejecutar("marca-agua", doc, "-t", "BORRADOR", "--opacidad", 50,
+                    "--posicion", "mosaico", "-p", "2") == 0
+    paginas = PdfReader(tmp_path / "doc_marca.pdf").pages
+    marcadas = [p.get_contents() is not None and b"/PdfToolkitMarca" in p.get_contents().get_data()
+                for p in paginas]
+    assert marcadas == [False, True]
+
+
+def test_marca_agua_imagen(tmp_path):
+    doc = crear_pdf(tmp_path / "doc.pdf", paginas=1)
+    logo = tmp_path / "logo.png"
+    Image.new("RGB", (30, 30), "blue").save(logo)
+    salida = tmp_path / "sal.pdf"
+    assert ejecutar("marca-agua", doc, "-i", logo, "-s", 20, "-o", salida) == 0
+    assert salida.is_file()
+
+
+def test_marca_agua_sin_texto_ni_imagen(tmp_path, capsys):
+    doc = crear_pdf(tmp_path / "doc.pdf", paginas=1)
+    with pytest.raises(SystemExit):
+        ejecutar("marca-agua", doc)
+
+
 # ---------- numerar ----------
 def test_numerar(tmp_path):
     doc = crear_pdf(tmp_path / "doc.pdf", paginas=3)
@@ -171,3 +197,29 @@ def test_numerar_posicion_no_valida(tmp_path):
     doc = crear_pdf(tmp_path / "doc.pdf", paginas=1)
     with pytest.raises(SystemExit):
         ejecutar("numerar", doc, "--posicion", "centro")
+
+
+# ---------- proteger / quitar-contrasena ----------
+def test_proteger_y_quitar_contrasena(tmp_path, capsys):
+    doc = crear_pdf(tmp_path / "doc.pdf", paginas=2, ancho=100)
+    assert ejecutar("proteger", doc, "-c", "clave") == 0
+    protegido = tmp_path / "doc_protegido.pdf"
+    assert PdfReader(protegido).is_encrypted
+
+    assert ejecutar("quitar-contrasena", protegido, "-c", "mala") == 1
+    assert "no es correcta" in capsys.readouterr().err
+
+    assert ejecutar("quitar-contrasena", protegido, "-c", "clave") == 0
+    assert anchos(tmp_path / "doc_protegido_desbloqueado.pdf") == [100, 101]
+
+
+def test_proteger_pide_contrasena_si_no_se_da(tmp_path, monkeypatch, capsys):
+    doc = crear_pdf(tmp_path / "doc.pdf")
+    respuestas = iter(["uno", "dos"])
+    monkeypatch.setattr(cli.getpass, "getpass", lambda _: next(respuestas))
+    assert ejecutar("proteger", doc) == 1
+    assert "no coinciden" in capsys.readouterr().err
+
+    monkeypatch.setattr(cli.getpass, "getpass", lambda _: "igual")
+    assert ejecutar("proteger", doc, "-o", tmp_path / "p.pdf") == 0
+    assert PdfReader(tmp_path / "p.pdf").decrypt("igual")

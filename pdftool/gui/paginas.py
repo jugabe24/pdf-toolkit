@@ -7,6 +7,7 @@ from pathlib import Path
 from PySide6.QtCore import Qt, QUrl
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
+    QCheckBox,
     QComboBox,
     QFormLayout,
     QFrame,
@@ -14,18 +15,19 @@ from PySide6.QtWidgets import (
     QLabel,
     QLineEdit,
     QProgressBar,
+    QScrollArea,
     QSizePolicy,
     QSpinBox,
     QVBoxLayout,
     QWidget,
 )
 
-from pdftool import core
+from pdftool import core, formularios, metadatos
 from pdftool.core import PdfToolError
 
 from . import tema, worker
 from .miniaturas import CuadriculaPaginas
-from .widgets import FILTRO_PDF, ListaArchivos, SelectorRuta, boton, filtro_imagenes
+from .widgets import FILTRO_PDF, FILTRO_TXT, ListaArchivos, SelectorRuta, boton, filtro_imagenes
 
 
 def _info_paginas(ruta: str) -> str:
@@ -172,6 +174,7 @@ class _PaginaUnPdf(PaginaBase):
 
     sufijo_salida = ""  # p. ej. "_rotado.pdf" o "_paginas" (carpeta)
     salida_es_carpeta = False
+    filtro_salida = FILTRO_PDF
 
     def construir(self) -> None:
         self.entrada = SelectorRuta(SelectorRuta.ABRIR, FILTRO_PDF, "Elige o pega la ruta de un PDF")
@@ -181,7 +184,7 @@ class _PaginaUnPdf(PaginaBase):
         self._fila("", self.info)
         self.construir_opciones()
         modo = SelectorRuta.CARPETA if self.salida_es_carpeta else SelectorRuta.GUARDAR
-        self.salida = SelectorRuta(modo, FILTRO_PDF, "Se rellena automáticamente")
+        self.salida = SelectorRuta(modo, self.filtro_salida, "Se rellena automáticamente")
         self._fila("Carpeta de salida" if self.salida_es_carpeta else "Guardar como", self.salida)
         self.entrada.cambiada.connect(self._entrada_cambiada)
 
@@ -464,6 +467,141 @@ class PaginaPdfAImagenes(_PaginaUnPdf):
         return lambda: core.pdf_a_imagenes(entrada, carpeta, formato=formato, dpi=dpi)
 
 
+class PaginaMarcaAgua(_PaginaUnPdf):
+    titulo = "Marca de agua"
+    icono = "💧"
+    subtitulo = "Estampa un texto (p. ej. «BORRADOR») o tu logo sobre las páginas, con la transparencia que quieras."
+    texto_boton = "Añadir marca"
+    sufijo_salida = "_marca.pdf"
+
+    TIPOS = ["Texto", "Imagen"]
+    COLORES = {"Gris": "#808080", "Rojo": "#c62828", "Azul": "#1565c0",
+               "Verde": "#2e7d32", "Negro": "#000000"}
+    POSICIONES = {
+        "Centro": "centro", "Repetida (mosaico)": "mosaico",
+        "Arriba": "arriba", "Abajo": "abajo",
+        "Arriba izquierda": "arriba-izquierda", "Arriba derecha": "arriba-derecha",
+        "Izquierda": "izquierda", "Derecha": "derecha",
+        "Abajo izquierda": "abajo-izquierda", "Abajo derecha": "abajo-derecha",
+    }
+
+    @staticmethod
+    def _numero(minimo: int, maximo: int, valor: int, sufijo: str) -> QSpinBox:
+        caja = QSpinBox()
+        caja.setRange(minimo, maximo)
+        caja.setValue(valor)
+        caja.setSuffix(sufijo)
+        return caja
+
+    def construir_opciones(self) -> None:
+        self.tipo = QComboBox()
+        self.tipo.addItems(self.TIPOS)
+        self._fila("Tipo", self.tipo)
+
+        self.texto = QLineEdit()
+        self.texto.setPlaceholderText("CONFIDENCIAL")
+        self._fila("Texto", self.texto)
+        self.color = QComboBox()
+        self.color.addItems(list(self.COLORES))
+        self._fila("Color", self.color)
+        self.imagen = SelectorRuta(SelectorRuta.ABRIR, filtro_imagenes(), "Elige un logo o imagen (mejor PNG)")
+        self._fila("Imagen", self.imagen)
+
+        self.posicion = QComboBox()
+        self.posicion.addItems(list(self.POSICIONES))
+        self._fila("Posición", self.posicion)
+
+        # Tamaño, giro y opacidad en una sola fila para no alargar la tarjeta
+        self.tamano = self._numero(4, 400, 60, " pt")
+        self.rotacion = self._numero(-180, 180, 45, "°")
+        self.opacidad = self._numero(5, 100, 30, " %")
+        estilo = QWidget()
+        capa = QHBoxLayout(estilo)
+        capa.setContentsMargins(0, 0, 0, 0)
+        for etiqueta, caja in (("Tamaño", self.tamano), ("Giro", self.rotacion),
+                               ("Opacidad", self.opacidad)):
+            capa.addWidget(QLabel(etiqueta))
+            capa.addWidget(caja, 1)
+        self._fila("Estilo", estilo)
+
+        self.rangos = QLineEdit()
+        self.rangos.setPlaceholderText("Vacío = todas las páginas (o p. ej. 1, 3-5)")
+        self._fila("Páginas", self.rangos)
+
+        self.tipo.currentTextChanged.connect(self._tipo_cambiado)
+        self._tipo_cambiado(self.tipo.currentText())
+
+    def _tipo_cambiado(self, tipo: str) -> None:
+        es_texto = tipo == "Texto"
+        for widget in (self.texto, self.color):
+            self.formulario.setRowVisible(widget, es_texto)
+        self.formulario.setRowVisible(self.imagen, not es_texto)
+        # Con texto el tamaño es la letra en puntos; con imagen, % del ancho de página
+        if es_texto:
+            self.tamano.setRange(4, 400)
+            self.tamano.setSuffix(" pt")
+            self.tamano.setValue(60)
+            self.rotacion.setValue(45)
+        else:
+            self.tamano.setRange(1, 100)
+            self.tamano.setSuffix(" % ancho")
+            self.tamano.setValue(50)
+            self.rotacion.setValue(0)
+
+    def preparar(self):
+        entrada, salida = self._rutas()
+        opciones = dict(
+            opacidad=self.opacidad.value() / 100,
+            posicion=self.POSICIONES[self.posicion.currentText()],
+            rotacion=self.rotacion.value(),
+            tamano=self.tamano.value(),
+            rangos=self.rangos.text().strip() or None,
+        )
+        if self.tipo.currentText() == "Texto":
+            opciones["texto"] = _requerir(self.texto.text().strip(), "Escribe el texto de la marca de agua.")
+            opciones["color"] = self.COLORES[self.color.currentText()]
+        else:
+            opciones["imagen"] = _requerir(self.imagen.ruta(), "Elige la imagen de la marca de agua.")
+        return lambda: core.marca_de_agua(entrada, salida, **opciones)
+
+
+class PaginaExtraerTexto(_PaginaUnPdf):
+    titulo = "Extraer texto"
+    icono = "🔤"
+    subtitulo = (
+        "Guarda el texto del PDF en un archivo .txt. Para PDFs escaneados activa el OCR "
+        "(reconoce español e inglés; necesita Tesseract instalado)."
+    )
+    texto_boton = "Extraer texto"
+    sufijo_salida = "_texto.txt"
+    filtro_salida = FILTRO_TXT
+
+    MODOS_OCR = {
+        "Sin OCR (solo texto digital)": "no",
+        "OCR en páginas escaneadas": "auto",
+        "OCR en todas las páginas": "siempre",
+    }
+
+    def construir_opciones(self) -> None:
+        self.ocr = QComboBox()
+        self.ocr.addItems(list(self.MODOS_OCR))
+        self.ocr.setToolTip(
+            "El OCR reconoce el texto de las páginas escaneadas (imágenes). Es más lento."
+        )
+        self._fila("OCR", self.ocr)
+        self.rangos = QLineEdit()
+        self.rangos.setPlaceholderText("Vacío = todas las páginas (o p. ej. 1-3, 5)")
+        self._fila("Páginas", self.rangos)
+
+    def preparar(self):
+        entrada, salida = self._rutas()
+        ocr = self.MODOS_OCR[self.ocr.currentText()]
+        rangos = self.rangos.text().strip() or None
+        if ocr != "no":
+            core.comprobar_ocr()  # avisa al momento si falta Tesseract
+        return lambda: core.extraer_texto(entrada, salida, ocr=ocr, rangos=rangos)
+
+
 class PaginaOrganizar(_PaginaUnPdf):
     titulo = "Organizar páginas"
     icono = "🗂️"
@@ -555,6 +693,206 @@ class PaginaOrganizar(_PaginaUnPdf):
         return lambda: core.organizar_paginas(entrada, orden, salida)
 
 
+class PaginaFormulario(_PaginaUnPdf):
+    titulo = "Rellenar formulario"
+    icono = "📝"
+    subtitulo = "Abre un PDF con formulario, escribe los valores de sus campos y guarda una copia rellenada."
+    texto_boton = "Guardar rellenado"
+    sufijo_salida = "_rellenado.pdf"
+
+    SIN_ELEGIR = "(sin elegir)"
+
+    def construir_opciones(self) -> None:
+        self._entradas: dict[str, QWidget] = {}
+        self._campos: dict[str, formularios.CampoFormulario] = {}
+        self.contenedor = QWidget()
+        self.capa_campos = QFormLayout(self.contenedor)
+        self.capa_campos.setLabelAlignment(Qt.AlignRight | Qt.AlignVCenter)
+        self.capa_campos.setSpacing(10)
+        self.desplazable = QScrollArea()
+        self.desplazable.setWidgetResizable(True)
+        self.desplazable.setFrameShape(QFrame.NoFrame)
+        self.desplazable.setWidget(self.contenedor)
+        self.desplazable.setMinimumHeight(160)
+        self.formulario.addRow(self.desplazable)
+        self.aplanar = QCheckBox("Aplanar (los campos quedan fijos y ya no se pueden editar)")
+        self._fila("", self.aplanar)
+        self._vaciar_campos("Elige un PDF para ver sus campos.")
+
+    def _vaciar_campos(self, aviso: str = "") -> None:
+        while self.capa_campos.rowCount():
+            self.capa_campos.removeRow(0)
+        self._entradas.clear()
+        self._campos.clear()
+        if aviso:
+            etiqueta = QLabel(aviso)
+            etiqueta.setObjectName("subtitulo")
+            etiqueta.setWordWrap(True)
+            self.capa_campos.addRow(etiqueta)
+
+    def _entrada_cambiada(self, texto: str) -> None:
+        super()._entrada_cambiada(texto)
+        ruta = Path(texto.strip().strip('"'))
+        if not ruta.is_file():
+            self._vaciar_campos("Elige un PDF para ver sus campos.")
+            return
+        try:
+            campos = formularios.leer_campos(ruta)
+        except PdfToolError as e:
+            self._vaciar_campos(f"⚠ {e}")
+            return
+        self._vaciar_campos()
+        for campo in campos:
+            self._campos[campo.nombre] = campo
+            entrada = self._crear_entrada(campo)
+            entrada.setEnabled(not campo.solo_lectura)
+            self._entradas[campo.nombre] = entrada
+            self.capa_campos.addRow(campo.nombre, entrada)
+        self.info.setText(self.info.text() + f" · {len(campos)} campo{'s' if len(campos) != 1 else ''}")
+
+    def _crear_entrada(self, campo: formularios.CampoFormulario) -> QWidget:
+        if campo.tipo == formularios.CASILLA:
+            casilla = QCheckBox()
+            casilla.setChecked(bool(campo.valor))
+            return casilla
+        if campo.tipo in (formularios.LISTA, formularios.RADIO):
+            lista = QComboBox()
+            lista.setEditable(campo.editable)
+            lista.addItem(self.SIN_ELEGIR if not campo.editable else "")
+            lista.addItems(campo.opciones)
+            if campo.valor:
+                if lista.findText(str(campo.valor)) < 0:
+                    lista.addItem(str(campo.valor))
+                lista.setCurrentText(str(campo.valor))
+            return lista
+        linea = QLineEdit(str(campo.valor))
+        return linea
+
+    def valores(self) -> dict[str, str | bool]:
+        """Valores escritos en la pantalla (solo los campos que se pueden editar)."""
+        resultado: dict[str, str | bool] = {}
+        for nombre, entrada in self._entradas.items():
+            if self._campos[nombre].solo_lectura:
+                continue
+            if isinstance(entrada, QCheckBox):
+                resultado[nombre] = entrada.isChecked()
+            elif isinstance(entrada, QComboBox):
+                texto = entrada.currentText()
+                resultado[nombre] = "" if texto == self.SIN_ELEGIR else texto
+            else:
+                resultado[nombre] = entrada.text()
+        return resultado
+
+    def preparar(self):
+        entrada, salida = self._rutas()
+        if not self._entradas:
+            raise PdfToolError("Este PDF no tiene campos de formulario para rellenar.")
+        valores = self.valores()
+        aplanar = self.aplanar.isChecked()
+        return lambda: formularios.rellenar_formulario(entrada, valores, salida, aplanar=aplanar)
+
+
+class PaginaProteger(_PaginaUnPdf):
+    titulo = "Proteger con contraseña"
+    icono = "🔒"
+    subtitulo = "Crea una copia del PDF que pide contraseña para abrirse (cifrado AES-256)."
+    texto_boton = "Proteger"
+    sufijo_salida = "_protegido.pdf"
+
+    def construir_opciones(self) -> None:
+        self.contrasena = QLineEdit()
+        self.contrasena.setEchoMode(QLineEdit.Password)
+        self.contrasena.setPlaceholderText("Contraseña")
+        self._fila("Contraseña", self.contrasena)
+        self.repetir = QLineEdit()
+        self.repetir.setEchoMode(QLineEdit.Password)
+        self.repetir.setPlaceholderText("Repite la contraseña")
+        self._fila("Repetir", self.repetir)
+
+    def preparar(self):
+        entrada, salida = self._rutas()
+        contrasena = _requerir(self.contrasena.text(), "Escribe una contraseña.")
+        if contrasena != self.repetir.text():
+            raise PdfToolError("Las contraseñas no coinciden.")
+        return lambda: core.proteger_pdf(entrada, contrasena, salida)
+
+
+class PaginaQuitarContrasena(_PaginaUnPdf):
+    titulo = "Quitar contraseña"
+    icono = "🔓"
+    subtitulo = "Crea una copia sin contraseña de un PDF protegido. Necesitas saber la contraseña."
+    texto_boton = "Quitar contraseña"
+    sufijo_salida = "_desbloqueado.pdf"
+
+    def construir_opciones(self) -> None:
+        self.contrasena = QLineEdit()
+        self.contrasena.setEchoMode(QLineEdit.Password)
+        self.contrasena.setPlaceholderText("Contraseña actual del PDF")
+        self._fila("Contraseña", self.contrasena)
+
+    def _entrada_cambiada(self, texto: str) -> None:
+        super()._entrada_cambiada(texto)
+        ruta = Path(texto.strip().strip('"'))
+        if not ruta.is_file():
+            return
+        try:
+            protegido = core.esta_protegido(ruta)
+        except PdfToolError as e:
+            self.info.setText(f"⚠ {e}")
+            return
+        self.info.setText("🔒 Protegido con contraseña" if protegido else "⚠ Este PDF no tiene contraseña")
+
+    def preparar(self):
+        entrada, salida = self._rutas()
+        contrasena = _requerir(self.contrasena.text(), "Escribe la contraseña del PDF.")
+        return lambda: core.quitar_contrasena(entrada, contrasena, salida)
+
+
+class PaginaMetadatos(_PaginaUnPdf):
+    titulo = "Editar metadatos"
+    icono = "🏷️"
+    subtitulo = (
+        "Cambia el título, el autor y otros datos guardados dentro del PDF. "
+        "Deja un campo vacío para borrarlo."
+    )
+    texto_boton = "Guardar metadatos"
+    sufijo_salida = "_metadatos.pdf"
+
+    def construir_opciones(self) -> None:
+        self.campos: dict[str, QLineEdit] = {}
+        for campo, etiqueta in metadatos.ETIQUETAS.items():
+            caja = QLineEdit()
+            caja.setPlaceholderText("(vacío)")
+            self.campos[campo] = caja
+            self._fila(etiqueta, caja)
+        self.borrar_todo = QCheckBox("Borrar todos los metadatos (también fechas y programa productor)")
+        self.borrar_todo.toggled.connect(self._borrar_todo_cambiado)
+        self._fila("", self.borrar_todo)
+
+    def _borrar_todo_cambiado(self, marcado: bool) -> None:
+        for caja in self.campos.values():
+            caja.setEnabled(not marcado)
+
+    def _entrada_cambiada(self, texto: str) -> None:
+        super()._entrada_cambiada(texto)
+        ruta = Path(texto.strip().strip('"'))
+        if not ruta.is_file():
+            return
+        try:
+            actuales = metadatos.leer_metadatos(ruta)
+        except PdfToolError:
+            return  # el aviso ya aparece en la línea de información
+        for campo, caja in self.campos.items():
+            caja.setText(actuales[campo])
+
+    def preparar(self):
+        entrada, salida = self._rutas()
+        if self.borrar_todo.isChecked():
+            return lambda: metadatos.editar_metadatos(entrada, salida, borrar_todo=True)
+        cambios = {campo: caja.text() for campo, caja in self.campos.items()}
+        return lambda: metadatos.editar_metadatos(entrada, salida, cambios)
+
+
 PAGINAS = [
     PaginaUnir,
     PaginaSeparar,
@@ -566,4 +904,10 @@ PAGINAS = [
     PaginaNumerar,
     PaginaImagenesAPdf,
     PaginaPdfAImagenes,
+    PaginaFormulario,
+    PaginaProteger,
+    PaginaQuitarContrasena,
+    PaginaMetadatos,
+    PaginaMarcaAgua,
+    PaginaExtraerTexto,
 ]

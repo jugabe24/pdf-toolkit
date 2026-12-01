@@ -10,7 +10,11 @@ y reutilizar desde cualquier interfaz (escritorio, terminal, web...).
 from __future__ import annotations
 
 import io
+import os
 import shutil
+import subprocess
+import sys
+import tempfile
 from pathlib import Path
 from typing import Iterable, Sequence
 
@@ -556,6 +560,156 @@ def numerar_paginas(
     return salida
 
 
+# --------------------------------------------------------------------------- #
+# Extraer texto (con OCR opcional mediante Tesseract)
+# --------------------------------------------------------------------------- #
+# Modos de OCR: "no" = solo el texto digital del PDF; "auto" = OCR solo en las
+# páginas sin texto (escaneadas); "siempre" = OCR en todas las páginas.
+MODOS_OCR = ("no", "auto", "siempre")
+IDIOMAS_OCR = "spa+eng"
+# Una página con menos caracteres que esto se considera escaneada (sin texto)
+MIN_CARACTERES_TEXTO = 10
+
+AYUDA_TESSERACT = (
+    "El OCR necesita el programa gratuito Tesseract, que no viene incluido en PDF Toolkit. "
+    "Instálalo y vuelve a intentarlo:\n"
+    "  • Windows: instalador de https://github.com/UB-Mannheim/tesseract/wiki "
+    "(marca el idioma «Spanish» durante la instalación).\n"
+    "  • macOS: brew install tesseract tesseract-lang\n"
+    "  • Linux: sudo apt install tesseract-ocr tesseract-ocr-spa\n"
+    "Si lo instalaste en otra carpeta, indica la ruta de tesseract en la variable de entorno TESSERACT_CMD."
+)
+
+
+def buscar_tesseract() -> str | None:
+    """Devuelve la ruta del ejecutable de Tesseract, o None si no está instalado."""
+    candidatos = [os.environ.get("TESSERACT_CMD"), shutil.which("tesseract")]
+    if sys.platform == "win32":
+        # El instalador de Windows no lo añade al PATH
+        for base in (os.environ.get("ProgramFiles"), os.environ.get("ProgramFiles(x86)"),
+                     os.environ.get("LOCALAPPDATA") and str(Path(os.environ["LOCALAPPDATA"]) / "Programs")):
+            if base:
+                candidatos.append(str(Path(base) / "Tesseract-OCR" / "tesseract.exe"))
+    elif sys.platform == "darwin":
+        # Las apps de macOS abiertas desde el Finder no ven el PATH de Homebrew
+        candidatos += ["/opt/homebrew/bin/tesseract", "/usr/local/bin/tesseract"]
+    for c in candidatos:
+        if c and Path(c).is_file():
+            return c
+    return None
+
+
+def _ejecutar(comando: list[str]) -> subprocess.CompletedProcess:
+    opciones = {}
+    if sys.platform == "win32":  # que no aparezca una ventana negra de consola
+        opciones["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    return subprocess.run(comando, capture_output=True, **opciones)
+
+
+def idiomas_tesseract(tesseract: str) -> set[str]:
+    """Idiomas instalados en Tesseract (p. ej. {'eng', 'spa'})."""
+    salida = _ejecutar([tesseract, "--list-langs"])
+    lineas = (salida.stdout or salida.stderr).decode("utf-8", "replace").splitlines()
+    return {l.strip() for l in lineas[1:] if l.strip()}  # la 1.ª línea es un encabezado
+
+
+def comprobar_ocr(idiomas: str = IDIOMAS_OCR) -> tuple[str, str]:
+    """
+    Comprueba que el OCR se puede usar. Devuelve (ruta de tesseract, idiomas a usar).
+    Si falta algún idioma usa solo los instalados. Lanza PdfToolError con
+    instrucciones de instalación si Tesseract no está disponible.
+    """
+    tesseract = buscar_tesseract()
+    if not tesseract:
+        raise PdfToolError("No se encuentra Tesseract. " + AYUDA_TESSERACT)
+    try:
+        instalados = idiomas_tesseract(tesseract)
+    except OSError as e:
+        raise PdfToolError(f"No se puede ejecutar Tesseract ({e}). " + AYUDA_TESSERACT) from e
+    pedidos = [i for i in idiomas.split("+") if i]
+    usables = [i for i in pedidos if i in instalados]
+    if not usables:
+        raise PdfToolError(
+            f"Tesseract no tiene instalado ningún idioma de «{idiomas}». " + AYUDA_TESSERACT
+        )
+    return tesseract, "+".join(usables)
+
+
+def ocr_imagen(imagen: Image.Image, tesseract: str, idiomas: str) -> str:
+    """Reconoce el texto de una imagen con Tesseract."""
+    with tempfile.TemporaryDirectory() as tmp:
+        archivo = Path(tmp) / "pagina.png"
+        imagen.save(archivo)
+        resultado = _ejecutar([tesseract, str(archivo), "stdout", "-l", idiomas])
+    if resultado.returncode != 0:
+        detalle = resultado.stderr.decode("utf-8", "replace").strip().splitlines()
+        raise PdfToolError(f"Tesseract ha fallado: {detalle[-1] if detalle else 'error desconocido'}")
+    return resultado.stdout.decode("utf-8", "replace")
+
+
+def extraer_texto(
+    ruta: str | Path,
+    salida: str | Path,
+    ocr: str = "no",
+    rangos: str | None = None,
+    idiomas: str = IDIOMAS_OCR,
+    dpi: int = 300,
+) -> Path:
+    """
+    Guarda el texto del PDF en un archivo .txt (UTF-8), con un separador por página.
+
+    ocr: "no" (solo texto digital), "auto" (OCR en las páginas escaneadas)
+         o "siempre" (OCR en todas). El OCR necesita Tesseract instalado.
+    rangos: páginas a extraer (p. ej. "1-3, 5"); por defecto todas.
+    """
+    if ocr not in MODOS_OCR:
+        raise PdfToolError(f"Modo de OCR no válido: '{ocr}'. Usa no, auto o siempre.")
+    ruta = _comprobar_existe(ruta)
+    # Se comprueba antes de empezar para no trabajar en balde
+    tesseract, idiomas = comprobar_ocr(idiomas) if ocr != "no" else (None, idiomas)
+
+    try:
+        documento = pdfium.PdfDocument(ruta)
+    except Exception as e:
+        mensaje = str(e).lower()
+        if "password" in mensaje or "contraseña" in mensaje:
+            raise PdfToolError(f"'{ruta.name}' está protegido con contraseña.") from e
+        raise PdfToolError(f"No se puede leer '{ruta.name}' como PDF: {e}") from e
+
+    trozos: list[str] = []
+    algun_texto = False
+    try:
+        total = len(documento)
+        if rangos:
+            numeros = [p for grupo in parsear_rangos(rangos, total) for p in grupo]
+        else:
+            numeros = list(range(total))
+        for i in numeros:
+            pagina = documento[i]
+            texto_pagina = pagina.get_textpage()
+            texto = texto_pagina.get_text_range().replace("\r\n", "\n").replace("\r", "\n")
+            texto_pagina.close()
+            escaneada = len(texto.strip()) < MIN_CARACTERES_TEXTO
+            if ocr == "siempre" or (ocr == "auto" and escaneada):
+                imagen = pagina.render(scale=dpi / 72).to_pil()
+                texto = ocr_imagen(imagen, tesseract, idiomas)
+            texto = texto.strip()
+            algun_texto = algun_texto or bool(texto)
+            trozos.append(f"===== Página {i + 1} =====\n{texto}\n")
+    finally:
+        documento.close()
+
+    if not algun_texto and ocr == "no":
+        raise PdfToolError(
+            "No se ha encontrado texto: el PDF parece escaneado (son imágenes). "
+            "Activa el OCR para reconocer el texto."
+        )
+
+    salida = _preparar_salida(salida)
+    salida.write_text("\n".join(trozos), encoding="utf-8")
+    return salida
+
+
 def parsear_orden(texto: str, total_paginas: int) -> list[int]:
     """
     Convierte un texto como "3, 1-2, 5-" en la lista de páginas en ese orden
@@ -626,9 +780,68 @@ def miniaturas(ruta: str | Path, alto: int = 180) -> list[Image.Image]:
     return imagenes
 
 
+def esta_protegido(ruta: str | Path) -> bool:
+    """Indica si un PDF está protegido con contraseña (cifrado)."""
+    ruta = _comprobar_existe(ruta)
+    try:
+        return PdfReader(ruta).is_encrypted
+    except Exception as e:
+        raise PdfToolError(f"No se puede leer '{ruta.name}' como PDF: {e}") from e
+
+
+def proteger_pdf(ruta: str | Path, contrasena: str, salida: str | Path) -> Path:
+    """
+    Crea una copia del PDF protegida con contraseña (cifrado AES-256).
+    Hará falta la contraseña para abrirlo.
+    """
+    if not contrasena:
+        raise PdfToolError("Escribe una contraseña.")
+    lector = _abrir_pdf(ruta)
+
+    escritor = PdfWriter(clone_from=lector)
+    try:
+        escritor.encrypt(user_password=contrasena, owner_password=contrasena, algorithm="AES-256")
+    except Exception as e:  # p. ej. falta la librería 'cryptography'
+        raise PdfToolError(f"No se ha podido cifrar el PDF: {e}") from e
+
+    salida = _preparar_salida(salida)
+    with open(salida, "wb") as f:
+        escritor.write(f)
+    return salida
+
+
+def quitar_contrasena(ruta: str | Path, contrasena: str, salida: str | Path) -> Path:
+    """Crea una copia sin contraseña de un PDF protegido (hay que saber la contraseña)."""
+    ruta = _comprobar_existe(ruta)
+    try:
+        lector = PdfReader(ruta)
+    except Exception as e:
+        raise PdfToolError(f"No se puede leer '{ruta.name}' como PDF: {e}") from e
+    if not lector.is_encrypted:
+        raise PdfToolError(f"'{ruta.name}' no está protegido con contraseña.")
+
+    try:
+        resultado = lector.decrypt(contrasena or "")
+    except Exception as e:
+        raise PdfToolError(f"No se ha podido descifrar '{ruta.name}': {e}") from e
+    if not resultado:
+        raise PdfToolError("La contraseña no es correcta.")
+
+    escritor = PdfWriter(clone_from=lector)
+    salida = _preparar_salida(salida)
+    with open(salida, "wb") as f:
+        escritor.write(f)
+    return salida
+
+
 def es_imagen(ruta: str | Path) -> bool:
     return Path(ruta).suffix.lower() in FORMATOS_IMAGEN
 
 
 def filtrar_imagenes(rutas: Iterable[str | Path]) -> list[Path]:
     return [Path(r) for r in rutas if es_imagen(r)]
+
+
+# La marca de agua vive en su propio módulo; se reexporta aquí para que
+# todas las operaciones estén disponibles como core.<operación>.
+from pdftool.marca_agua import POSICIONES as POSICIONES_MARCA, marca_de_agua  # noqa: E402,F401

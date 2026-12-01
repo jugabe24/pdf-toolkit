@@ -180,6 +180,67 @@ def test_salida_crea_carpeta_padre(tmp_path):
     assert core.contar_paginas(rotado) == 2
 
 
+# ---------- marca de agua ----------
+def _tiene_marca(pagina):
+    if pagina.get_contents() is None:
+        return False
+    xobjetos = pagina.get("/Resources", {}).get("/XObject", {})
+    return "/PdfToolkitMarca" in xobjetos and b"/PdfToolkitMarca Do" in pagina.get_contents().get_data()
+
+
+def test_marca_de_agua_texto_en_todas(tmp_path):
+    doc = crear_pdf(tmp_path / "doc.pdf", paginas=3)
+    salida = core.marca_de_agua(doc, tmp_path / "m.pdf", texto="BORRADOR")
+    paginas = PdfReader(salida).pages
+    assert all(_tiene_marca(p) for p in paginas)
+    assert anchos(salida) == [200, 201, 202]  # el tamaño de página no cambia
+
+
+def test_marca_de_agua_imagen_solo_en_algunas(tmp_path):
+    doc = crear_pdf(tmp_path / "doc.pdf", paginas=3)
+    logo = tmp_path / "logo.png"
+    Image.new("RGBA", (40, 20), (255, 0, 0, 128)).save(logo)
+    salida = core.marca_de_agua(doc, tmp_path / "m.pdf", imagen=logo,
+                                posicion="abajo-derecha", rangos="2-3")
+    assert [_tiene_marca(p) for p in PdfReader(salida).pages] == [False, True, True]
+
+
+def test_marca_de_agua_mosaico_y_pagina_girada(tmp_path):
+    escritor = PdfWriter()
+    escritor.add_blank_page(width=300, height=200).rotate(90)
+    with open(tmp_path / "doc.pdf", "wb") as f:
+        escritor.write(f)
+    salida = core.marca_de_agua(tmp_path / "doc.pdf", tmp_path / "m.pdf",
+                                texto="X", posicion="mosaico", tamano=20)
+    pagina = PdfReader(salida).pages[0]
+    assert pagina.get_contents().get_data().count(b"/PdfToolkitMarca Do") > 4
+    assert pagina.rotation == 0 and round(float(pagina.mediabox.width)) == 200
+
+
+def test_marca_de_agua_se_ve_al_renderizar(tmp_path):
+    doc = crear_pdf(tmp_path / "doc.pdf", paginas=1)
+    salida = core.marca_de_agua(doc, tmp_path / "m.pdf", texto="MARCA", color="#000000",
+                                opacidad=1, rotacion=0, tamano=30)
+    imagenes = core.pdf_a_imagenes(salida, tmp_path / "img", dpi=72)
+    pixeles = Image.open(imagenes[0]).convert("L")
+    assert pixeles.getextrema()[0] < 100  # hay algo oscuro sobre la página en blanco
+
+
+@pytest.mark.parametrize("opciones", [
+    {},                                       # ni texto ni imagen
+    {"texto": "A", "imagen": "logo.png"},     # los dos a la vez
+    {"texto": "A", "opacidad": 0},
+    {"texto": "A", "posicion": "en-medio"},
+    {"texto": "A", "color": "nocolor"},
+    {"texto": "A", "rangos": "9"},
+    {"imagen": "no_existe.png"},
+])
+def test_marca_de_agua_errores(tmp_path, opciones):
+    doc = crear_pdf(tmp_path / "doc.pdf", paginas=2)
+    with pytest.raises(PdfToolError):
+        core.marca_de_agua(doc, tmp_path / "m.pdf", **opciones)
+
+
 # ---------- numerar páginas ----------
 def textos(ruta):
     return [p.extract_text() for p in PdfReader(ruta).pages]
@@ -233,3 +294,37 @@ def test_numerar_errores(tmp_path, opciones):
     with pytest.raises(PdfToolError):
         core.numerar_paginas(doc, tmp_path / "num.pdf", **opciones)
     assert not (tmp_path / "num.pdf").exists()
+
+
+# ---------- proteger / quitar contraseña ----------
+def test_proteger_y_quitar_contrasena(tmp_path):
+    doc = crear_pdf(tmp_path / "doc.pdf", paginas=3, ancho=100)
+    protegido = core.proteger_pdf(doc, "secreta", tmp_path / "protegido.pdf")
+    assert core.esta_protegido(protegido)
+    assert not core.esta_protegido(doc)
+    with pytest.raises(PdfToolError, match="protegido"):
+        core.contar_paginas(protegido)
+
+    libre = core.quitar_contrasena(protegido, "secreta", tmp_path / "libre.pdf")
+    assert not core.esta_protegido(libre)
+    assert anchos(libre) == [100, 101, 102]
+
+
+def test_proteger_requiere_contrasena(tmp_path):
+    doc = crear_pdf(tmp_path / "doc.pdf")
+    with pytest.raises(PdfToolError):
+        core.proteger_pdf(doc, "", tmp_path / "x.pdf")
+
+
+def test_quitar_contrasena_incorrecta(tmp_path):
+    doc = crear_pdf(tmp_path / "doc.pdf")
+    protegido = core.proteger_pdf(doc, "secreta", tmp_path / "protegido.pdf")
+    with pytest.raises(PdfToolError, match="no es correcta"):
+        core.quitar_contrasena(protegido, "otra", tmp_path / "x.pdf")
+    assert not (tmp_path / "x.pdf").exists()
+
+
+def test_quitar_contrasena_a_pdf_sin_contrasena(tmp_path):
+    doc = crear_pdf(tmp_path / "doc.pdf")
+    with pytest.raises(PdfToolError, match="no está protegido"):
+        core.quitar_contrasena(doc, "da igual", tmp_path / "x.pdf")
