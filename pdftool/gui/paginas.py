@@ -302,6 +302,46 @@ class PaginaRotar(_PaginaUnPdf):
         return lambda: core.rotar_paginas(entrada, grados, salida, rangos=rangos)
 
 
+class PaginaComprimir(_PaginaUnPdf):
+    titulo = "Comprimir PDF"
+    icono = "🗜️"
+    subtitulo = (
+        "Reduce el tamaño del PDF bajando la resolución de sus imágenes. "
+        "Ideal para enviarlo por correo o subirlo a una web."
+    )
+    texto_boton = "Comprimir"
+    sufijo_salida = "_comprimido.pdf"
+
+    NIVELES = {
+        "Baja (mejor calidad)": "baja",
+        "Media (recomendada)": "media",
+        "Alta (archivo más pequeño)": "alta",
+    }
+    _entrada_actual = ""
+
+    def construir_opciones(self) -> None:
+        self.nivel = QComboBox()
+        self.nivel.addItems(list(self.NIVELES))
+        self.nivel.setCurrentIndex(1)
+        self._fila("Compresión", self.nivel)
+
+    def preparar(self):
+        entrada, salida = self._rutas()
+        nivel = self.NIVELES[self.nivel.currentText()]
+        self._entrada_actual = entrada
+        return lambda: core.comprimir_pdf(entrada, salida, nivel=nivel)
+
+    def _mostrar(self, mensaje: str, tipo: str) -> None:
+        # Al terminar bien, añadimos cuánto ha bajado el tamaño
+        if tipo == "exito" and self._ultima_salida:
+            try:
+                resumen = core.resumen_compresion(self._entrada_actual, self._ultima_salida)
+                mensaje = f"{mensaje}\n{resumen}"
+            except OSError:
+                pass
+        super()._mostrar(mensaje, tipo)
+
+
 class PaginaNumerar(_PaginaUnPdf):
     titulo = "Numerar páginas"
     icono = "🔢"
@@ -428,6 +468,7 @@ PAGINAS = [
     PaginaDividir,
     PaginaExtraer,
     PaginaRotar,
+    PaginaComprimir,
     PaginaNumerar,
     PaginaImagenesAPdf,
     PaginaPdfAImagenes,
