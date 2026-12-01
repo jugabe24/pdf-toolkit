@@ -16,7 +16,8 @@ from typing import Iterable, Sequence
 import img2pdf
 import pypdfium2 as pdfium
 from PIL import Image
-from pypdf import PdfReader, PdfWriter
+from pypdf import PageObject, PdfReader, PdfWriter
+from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject
 
 # Formatos de imagen que aceptamos para convertir a PDF
 FORMATOS_IMAGEN = {".jpg", ".jpeg", ".png", ".bmp", ".gif", ".tif", ".tiff", ".webp"}
@@ -280,6 +281,169 @@ def rotar_paginas(
         if i in a_rotar:
             pagina.rotate(grados)
         escritor.add_page(pagina)
+
+    salida = _preparar_salida(salida)
+    with open(salida, "wb") as f:
+        escritor.write(f)
+    return salida
+
+
+# --------------------------------------------------------------------------- #
+# Numeración de páginas, encabezado y pie
+# --------------------------------------------------------------------------- #
+POSICIONES_NUMERO = (
+    "abajo-centro",
+    "abajo-derecha",
+    "abajo-izquierda",
+    "arriba-centro",
+    "arriba-derecha",
+    "arriba-izquierda",
+)
+
+# Anchos de la fuente Helvetica (en milésimas del tamaño de letra) para poder
+# centrar o alinear a la derecha el texto. Lo que no está aquí mide 556.
+_ANCHOS_HELVETICA = {
+    191: "'", 222: "ijl", 260: "|", 278: " !,./:;I[\\]ftíÍ·", 333: "()-`r¡",
+    334: "{}", 355: '"', 365: "º", 370: "ª", 389: "*", 469: "^",
+    500: "Jcksvxyz", 584: "+<=>~", 611: "FTZ¿", 667: "&ABEKPSVXYÁÉ",
+    722: "CDHNRUwÚÑÜ", 778: "GOQÓ", 833: "Mm", 889: "%", 944: "W",
+    1000: "—", 1015: "@",
+}
+_ANCHO_LETRA = {c: ancho for ancho, letras in _ANCHOS_HELVETICA.items() for c in letras}
+
+
+def _ancho_texto(texto: str, tamano: float) -> float:
+    return sum(_ANCHO_LETRA.get(c, 556) for c in texto) * tamano / 1000
+
+
+def _texto_pdf(texto: str) -> str:
+    """Convierte el texto a una cadena literal de PDF (codificación WinAnsi)."""
+    try:
+        datos = texto.encode("cp1252")
+    except UnicodeEncodeError:
+        raise PdfToolError(
+            f"El texto «{texto}» tiene caracteres que no se pueden escribir "
+            "(se admiten letras latinas, acentos, ñ, € y signos habituales)."
+        )
+    salida = []
+    for b in datos:
+        if b in (0x28, 0x29, 0x5C):  # ( ) \ hay que escaparlos
+            salida.append("\\" + chr(b))
+        elif 32 <= b < 127:
+            salida.append(chr(b))
+        else:
+            salida.append(f"\\{b:03o}")
+    return "(" + "".join(salida) + ")"
+
+
+def _rellenar(plantilla: str, n: int, total: int) -> str:
+    return plantilla.replace("{n}", str(n)).replace("{total}", str(total))
+
+
+def numerar_paginas(
+    ruta: str | Path,
+    salida: str | Path,
+    formato: str = "Página {n} de {total}",
+    posicion: str = "abajo-centro",
+    inicio: int = 1,
+    rangos: str | None = None,
+    encabezado: str = "",
+    pie: str = "",
+    tamano: float = 10,
+    margen: float = 28,
+) -> Path:
+    """
+    Escribe el número de página (y, si se indican, un encabezado y un pie) en
+    cada página. En los textos, {n} es el número de la página y {total} el último.
+
+    - formato: texto del número, p. ej. "{n}", "Página {n} de {total}". Vacío = sin número.
+    - posicion: dónde va el número (ver POSICIONES_NUMERO).
+    - inicio: número que lleva la primera página numerada.
+    - rangos: qué páginas se numeran, p. ej. "2-" para saltar la portada. Por defecto, todas.
+    - encabezado / pie: texto centrado arriba / abajo en esas mismas páginas.
+    - tamano: tamaño de letra en puntos. margen: distancia al borde en puntos.
+    """
+    if posicion not in POSICIONES_NUMERO:
+        raise PdfToolError(
+            f"Posición no válida: '{posicion}'. Usa una de: {', '.join(POSICIONES_NUMERO)}."
+        )
+    if not (formato.strip() or encabezado.strip() or pie.strip()):
+        raise PdfToolError("No hay nada que escribir: indica un formato, un encabezado o un pie.")
+    if not 4 <= tamano <= 72:
+        raise PdfToolError("El tamaño de letra debe estar entre 4 y 72 puntos.")
+    if margen < 0:
+        raise PdfToolError("El margen no puede ser negativo.")
+
+    lector = _abrir_pdf(ruta)
+    total_paginas = len(lector.pages)
+    if rangos:
+        a_numerar = sorted({p for g in parsear_rangos(rangos, total_paginas) for p in g})
+    else:
+        a_numerar = list(range(total_paginas))
+    ultimo = inicio + len(a_numerar) - 1
+    numero_de = {pagina: inicio + i for i, pagina in enumerate(a_numerar)}
+
+    # Se comprueba antes de empezar para no dejar el trabajo a medias
+    for plantilla in (formato, encabezado, pie):
+        _texto_pdf(_rellenar(plantilla, ultimo, ultimo))
+
+    fuente = DictionaryObject({
+        NameObject("/Type"): NameObject("/Font"),
+        NameObject("/Subtype"): NameObject("/Type1"),
+        NameObject("/BaseFont"): NameObject("/Helvetica"),
+        NameObject("/Encoding"): NameObject("/WinAnsiEncoding"),
+    })
+
+    escritor = PdfWriter()
+    for pagina in lector.pages:
+        escritor.add_page(pagina)
+
+    for indice, n in numero_de.items():
+        pagina = escritor.pages[indice]
+        # Si la página está girada, se "endereza" para escribir en horizontal
+        if pagina.rotation % 360:
+            pagina.transfer_rotation_to_content()
+        caja = pagina.cropbox
+        izq, abajo = float(caja.left), float(caja.bottom)
+        ancho, alto = float(caja.width), float(caja.height)
+
+        # Cada hueco ("arriba-centro"...) puede tener varias líneas
+        huecos: dict[str, list[str]] = {}
+        if encabezado.strip():
+            huecos.setdefault("arriba-centro", []).append(_rellenar(encabezado, n, ultimo))
+        if formato.strip():
+            huecos.setdefault(posicion, []).append(_rellenar(formato, n, ultimo))
+        if pie.strip():
+            huecos.setdefault("abajo-centro", []).append(_rellenar(pie, n, ultimo))
+
+        interlinea = tamano * 1.3
+        trozos = []
+        for hueco, lineas in huecos.items():
+            vertical, horizontal = hueco.split("-")
+            for j, linea in enumerate(lineas):
+                w = _ancho_texto(linea, tamano)
+                if horizontal == "izquierda":
+                    x = izq + margen
+                elif horizontal == "derecha":
+                    x = izq + ancho - margen - w
+                else:
+                    x = izq + (ancho - w) / 2
+                if vertical == "arriba":
+                    y = abajo + alto - margen - tamano - j * interlinea
+                else:
+                    y = abajo + margen + (len(lineas) - 1 - j) * interlinea
+                trozos.append(
+                    f"BT /F1 {tamano:g} Tf 0 g {x:.2f} {y:.2f} Td {_texto_pdf(linea)} Tj ET"
+                )
+
+        capa = PageObject.create_blank_page(width=ancho + izq, height=alto + abajo)
+        capa[NameObject("/Resources")] = DictionaryObject({
+            NameObject("/Font"): DictionaryObject({NameObject("/F1"): fuente}),
+        })
+        contenido = DecodedStreamObject()
+        contenido.set_data(("q " + " ".join(trozos) + " Q").encode("latin-1"))
+        capa.replace_contents(contenido)
+        pagina.merge_page(capa)
 
     salida = _preparar_salida(salida)
     with open(salida, "wb") as f:

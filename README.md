@@ -21,6 +21,7 @@ La interfaz usa un tema verde con fuentes propias (Outfit y Plus Jakarta Sans), 
 | Dividir un PDF por rangos (`1-3, 4-10`) | ✅ | `dividir` |
 | Extraer páginas concretas a un nuevo PDF | ✅ | `extraer` |
 | Rotar páginas (todas o algunas) | ✅ | `rotar` |
+| Numerar páginas y añadir encabezado / pie | ✅ | `numerar` |
 | Imágenes (JPG, PNG, WEBP...) -> PDF | ✅ | `imagenes-a-pdf` |
 | PDF -> imágenes (PNG / JPG) | ✅ | `pdf-a-imagenes` |
 | Marca de agua de texto o imagen (opacidad, posición, giro, páginas) | ✅ | `marca-agua` |
@@ -28,7 +29,7 @@ La interfaz usa un tema verde con fuentes propias (Outfit y Plus Jakarta Sans), 
 
 ## Tecnologías
 
-- [pypdf](https://github.com/py-pdf/pypdf): unir, separar y rotar
+- [pypdf](https://github.com/py-pdf/pypdf): unir, separar, rotar y numerar
 - [img2pdf](https://gitlab.mister-muffin.de/josch/img2pdf): imágenes -> PDF sin pérdida de calidad
 - [pypdfium2](https://github.com/pypdfium2-team/pypdfium2): PDF -> imágenes
 - [Pillow](https://python-pillow.org/): tratamiento de imágenes y dibujo de las marcas de agua
@@ -94,6 +95,8 @@ En *Dividir por rangos* cada rango genera un PDF distinto; en *Extraer páginas*
 
 **Marca de agua**: elige *Texto* (con color) o *Imagen* (mejor un PNG con fondo transparente), la posición (centro, esquinas, bordes o *repetida* por toda la página), el tamaño, el giro y la opacidad. Con texto el tamaño es la letra en puntos; con imagen, el % del ancho de la página. Deja *Páginas* vacío para ponerla en todas.
 
+**Numerar páginas**: elige un formato (`Página {n} de {total}`, `{n}`, `- {n} -`... o escribe el tuyo), la posición (arriba o abajo; izquierda, centro o derecha) y el número por el que empezar. Con *Páginas* = `2-` la portada queda sin número. El encabezado y el pie se escriben centrados y también admiten `{n}` y `{total}` (`{total}` es el último número que se escribe).
+
 ## Usar desde la terminal
 
 ```bash
@@ -102,6 +105,9 @@ python -m pdftool separar informe.pdf -d paginas/
 python -m pdftool dividir libro.pdf "1-10, 11-20, 21-" -d capitulos/
 python -m pdftool extraer informe.pdf "1, 3, 5-7" -o resumen.pdf
 python -m pdftool rotar escaneo.pdf 90 -p "2, 4" -o escaneo_ok.pdf   # -90 = antihorario
+python -m pdftool numerar informe.pdf                                # "Página 1 de N" abajo, centrado
+python -m pdftool numerar informe.pdf -f "{n}" --posicion abajo-derecha -p "2-" -i 1
+python -m pdftool numerar informe.pdf --encabezado "Informe anual" --pie "Confidencial"
 python -m pdftool imagenes-a-pdf foto1.jpg foto2.png -o fotos.pdf
 python -m pdftool pdf-a-imagenes informe.pdf -d imagenes/ -f jpg --dpi 300
 python -m pdftool marca-agua informe.pdf -t "CONFIDENCIAL" --opacidad 25
