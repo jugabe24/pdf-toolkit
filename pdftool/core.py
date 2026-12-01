@@ -686,3 +686,8 @@ def es_imagen(ruta: str | Path) -> bool:
 
 def filtrar_imagenes(rutas: Iterable[str | Path]) -> list[Path]:
     return [Path(r) for r in rutas if es_imagen(r)]
+
+
+# La marca de agua vive en su propio módulo; se reexporta aquí para que
+# todas las operaciones estén disponibles como core.<operación>.
+from pdftool.marca_agua import POSICIONES as POSICIONES_MARCA, marca_de_agua  # noqa: E402,F401

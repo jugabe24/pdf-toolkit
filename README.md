@@ -31,6 +31,7 @@ La interfaz usa un tema verde con fuentes propias (Outfit y Plus Jakarta Sans), 
 | Rellenar formularios PDF (texto, casillas, listas), con opción de aplanar | ✅ | `campos`, `rellenar` |
 | Proteger con contraseña (cifrado AES-256) | ✅ | `proteger` |
 | Quitar la contraseña (sabiéndola) | ✅ | `quitar-contrasena` |
+| Marca de agua de texto o imagen (opacidad, posición, giro, páginas) | ✅ | `marca-agua` |
 | Ver el número de páginas | ✅ | `info` |
 | Ver y editar metadatos (título, autor, asunto...) | ✅ | `metadatos` |
 
@@ -40,7 +41,7 @@ La interfaz usa un tema verde con fuentes propias (Outfit y Plus Jakarta Sans), 
 - [cryptography](https://cryptography.io/): cifrado AES-256 para las contraseñas
 - [img2pdf](https://gitlab.mister-muffin.de/josch/img2pdf): imágenes -> PDF sin pérdida de calidad
 - [pypdfium2](https://github.com/pypdfium2-team/pypdfium2): PDF -> imágenes
-- [Pillow](https://python-pillow.org/): tratamiento de imágenes
+- [Pillow](https://python-pillow.org/): tratamiento de imágenes y dibujo de las marcas de agua
 - [PySide6](https://doc.qt.io/qtforpython/) (Qt): interfaz de escritorio
 - [pytest](https://pytest.org/): tests automáticos
 
@@ -101,6 +102,8 @@ Se abre una ventana con una barra lateral. Para cada operación:
 
 En *Dividir por rangos* cada rango genera un PDF distinto; en *Extraer páginas* todo va a un único PDF.
 
+**Marca de agua**: elige *Texto* (con color) o *Imagen* (mejor un PNG con fondo transparente), la posición (centro, esquinas, bordes o *repetida* por toda la página), el tamaño, el giro y la opacidad. Con texto el tamaño es la letra en puntos; con imagen, el % del ancho de la página. Deja *Páginas* vacío para ponerla en todas.
+
 **Organizar páginas** muestra una miniatura de cada página. Arrástralas para cambiar el orden (o usa ◀ ▶ con varias seleccionadas), selecciona las que sobran y pulsa **🗑 Eliminar** o la tecla Supr. Cada miniatura indica su posición nueva y, si se ha movido, qué página era en el original. **↺ Restaurar** vuelve a empezar y **Guardar PDF** crea `<nombre>_organizado.pdf`; el original no se toca.
 
 **Niveles de compresión** (*Comprimir PDF* / `comprimir -n`):
@@ -133,6 +136,9 @@ python -m pdftool imagenes-a-pdf foto1.jpg foto2.png -o fotos.pdf
 python -m pdftool pdf-a-imagenes informe.pdf -d imagenes/ -f jpg --dpi 300
 python -m pdftool proteger informe.pdf -o informe_seguro.pdf   # pide la contraseña sin mostrarla
 python -m pdftool quitar-contrasena informe_seguro.pdf -c "mi clave"
+python -m pdftool marca-agua informe.pdf -t "CONFIDENCIAL" --opacidad 25
+python -m pdftool marca-agua informe.pdf -t "BORRADOR" --posicion mosaico -s 28 -c red
+python -m pdftool marca-agua informe.pdf -i logo.png --posicion abajo-derecha -s 20 -p "1"
 python -m pdftool info informe.pdf
 python -m pdftool campos solicitud.pdf                       # lista los campos del formulario
 python -m pdftool rellenar solicitud.pdf -j datos.json -o hecho.pdf
@@ -183,6 +189,7 @@ pdf-toolkit/
 │   ├── core.py        # lógica: unir, separar, comprimir, convertir...
 │   ├── formularios.py # lógica: leer y rellenar formularios PDF
 │   ├── metadatos.py   # lógica: ver y editar metadatos
+│   ├── marca_agua.py  # lógica de la marca de agua
 │   ├── cli.py         # línea de comandos
 │   ├── __main__.py    # python -m pdftool
 │   ├── gui/           # aplicación de escritorio (PySide6)

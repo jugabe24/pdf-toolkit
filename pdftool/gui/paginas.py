@@ -466,6 +466,104 @@ class PaginaPdfAImagenes(_PaginaUnPdf):
         return lambda: core.pdf_a_imagenes(entrada, carpeta, formato=formato, dpi=dpi)
 
 
+class PaginaMarcaAgua(_PaginaUnPdf):
+    titulo = "Marca de agua"
+    icono = "💧"
+    subtitulo = "Estampa un texto (p. ej. «BORRADOR») o tu logo sobre las páginas, con la transparencia que quieras."
+    texto_boton = "Añadir marca"
+    sufijo_salida = "_marca.pdf"
+
+    TIPOS = ["Texto", "Imagen"]
+    COLORES = {"Gris": "#808080", "Rojo": "#c62828", "Azul": "#1565c0",
+               "Verde": "#2e7d32", "Negro": "#000000"}
+    POSICIONES = {
+        "Centro": "centro", "Repetida (mosaico)": "mosaico",
+        "Arriba": "arriba", "Abajo": "abajo",
+        "Arriba izquierda": "arriba-izquierda", "Arriba derecha": "arriba-derecha",
+        "Izquierda": "izquierda", "Derecha": "derecha",
+        "Abajo izquierda": "abajo-izquierda", "Abajo derecha": "abajo-derecha",
+    }
+
+    @staticmethod
+    def _numero(minimo: int, maximo: int, valor: int, sufijo: str) -> QSpinBox:
+        caja = QSpinBox()
+        caja.setRange(minimo, maximo)
+        caja.setValue(valor)
+        caja.setSuffix(sufijo)
+        return caja
+
+    def construir_opciones(self) -> None:
+        self.tipo = QComboBox()
+        self.tipo.addItems(self.TIPOS)
+        self._fila("Tipo", self.tipo)
+
+        self.texto = QLineEdit()
+        self.texto.setPlaceholderText("CONFIDENCIAL")
+        self._fila("Texto", self.texto)
+        self.color = QComboBox()
+        self.color.addItems(list(self.COLORES))
+        self._fila("Color", self.color)
+        self.imagen = SelectorRuta(SelectorRuta.ABRIR, filtro_imagenes(), "Elige un logo o imagen (mejor PNG)")
+        self._fila("Imagen", self.imagen)
+
+        self.posicion = QComboBox()
+        self.posicion.addItems(list(self.POSICIONES))
+        self._fila("Posición", self.posicion)
+
+        # Tamaño, giro y opacidad en una sola fila para no alargar la tarjeta
+        self.tamano = self._numero(4, 400, 60, " pt")
+        self.rotacion = self._numero(-180, 180, 45, "°")
+        self.opacidad = self._numero(5, 100, 30, " %")
+        estilo = QWidget()
+        capa = QHBoxLayout(estilo)
+        capa.setContentsMargins(0, 0, 0, 0)
+        for etiqueta, caja in (("Tamaño", self.tamano), ("Giro", self.rotacion),
+                               ("Opacidad", self.opacidad)):
+            capa.addWidget(QLabel(etiqueta))
+            capa.addWidget(caja, 1)
+        self._fila("Estilo", estilo)
+
+        self.rangos = QLineEdit()
+        self.rangos.setPlaceholderText("Vacío = todas las páginas (o p. ej. 1, 3-5)")
+        self._fila("Páginas", self.rangos)
+
+        self.tipo.currentTextChanged.connect(self._tipo_cambiado)
+        self._tipo_cambiado(self.tipo.currentText())
+
+    def _tipo_cambiado(self, tipo: str) -> None:
+        es_texto = tipo == "Texto"
+        for widget in (self.texto, self.color):
+            self.formulario.setRowVisible(widget, es_texto)
+        self.formulario.setRowVisible(self.imagen, not es_texto)
+        # Con texto el tamaño es la letra en puntos; con imagen, % del ancho de página
+        if es_texto:
+            self.tamano.setRange(4, 400)
+            self.tamano.setSuffix(" pt")
+            self.tamano.setValue(60)
+            self.rotacion.setValue(45)
+        else:
+            self.tamano.setRange(1, 100)
+            self.tamano.setSuffix(" % ancho")
+            self.tamano.setValue(50)
+            self.rotacion.setValue(0)
+
+    def preparar(self):
+        entrada, salida = self._rutas()
+        opciones = dict(
+            opacidad=self.opacidad.value() / 100,
+            posicion=self.POSICIONES[self.posicion.currentText()],
+            rotacion=self.rotacion.value(),
+            tamano=self.tamano.value(),
+            rangos=self.rangos.text().strip() or None,
+        )
+        if self.tipo.currentText() == "Texto":
+            opciones["texto"] = _requerir(self.texto.text().strip(), "Escribe el texto de la marca de agua.")
+            opciones["color"] = self.COLORES[self.color.currentText()]
+        else:
+            opciones["imagen"] = _requerir(self.imagen.ruta(), "Elige la imagen de la marca de agua.")
+        return lambda: core.marca_de_agua(entrada, salida, **opciones)
+
+
 class PaginaOrganizar(_PaginaUnPdf):
     titulo = "Organizar páginas"
     icono = "🗂️"
@@ -772,4 +870,5 @@ PAGINAS = [
     PaginaProteger,
     PaginaQuitarContrasena,
     PaginaMetadatos,
+    PaginaMarcaAgua,
 ]

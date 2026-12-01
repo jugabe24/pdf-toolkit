@@ -9,6 +9,7 @@ Ejemplos:
     python -m pdftool dividir doc.pdf "1-3, 4-" -d trozos
     python -m pdftool info doc.pdf
     python -m pdftool metadatos doc.pdf --titulo "Informe" --autor "Ana"
+    python -m pdftool marca-agua doc.pdf -t "BORRADOR"
 """
 
 from __future__ import annotations
@@ -132,6 +133,8 @@ def _cmd_rellenar(args: argparse.Namespace) -> list[Path]:
         raise PdfToolError("Indica los valores con -j valores.json o -v CAMPO=VALOR.")
     salida = args.salida or _junto_a(args.archivo, "_rellenado")
     return [formularios.rellenar_formulario(args.archivo, valores, salida, aplanar=args.aplanar)]
+
+
 def _contrasena(args: argparse.Namespace, confirmar: bool) -> str:
     """Usa -c si se ha dado; si no, la pide por teclado sin mostrarla."""
     if args.contrasena:
@@ -150,6 +153,18 @@ def _cmd_proteger(args: argparse.Namespace) -> list[Path]:
 def _cmd_quitar_contrasena(args: argparse.Namespace) -> list[Path]:
     salida = args.salida or _junto_a(args.archivo, "_desbloqueado")
     return [core.quitar_contrasena(args.archivo, _contrasena(args, confirmar=False), salida)]
+
+
+def _cmd_marca_agua(args: argparse.Namespace) -> list[Path]:
+    salida = args.salida or _junto_a(args.archivo, "_marca")
+    texto = args.texto.replace("\\n", "\n") if args.texto else None
+    return [core.marca_de_agua(
+        args.archivo, salida,
+        texto=texto, imagen=args.imagen,
+        opacidad=args.opacidad / 100, posicion=args.posicion,
+        rotacion=args.rotacion, tamano=args.tamano, color=args.color,
+        rangos=args.paginas,
+    )]
 
 
 def _cmd_info(args: argparse.Namespace) -> list[Path]:
@@ -177,7 +192,7 @@ def crear_parser() -> argparse.ArgumentParser:
     """Construye el analizador de argumentos con todos los subcomandos."""
     parser = argparse.ArgumentParser(
         prog="pdftool",
-        description="PDF Toolkit: une, separa, extrae, rota, numera, comprime, convierte y protege PDFs y rellena formularios.",
+        description="PDF Toolkit: une, separa, extrae, rota, numera, comprime, convierte, protege y marca PDFs y rellena formularios.",
         epilog="Los rangos de páginas empiezan en 1. Ejemplos: '1-3, 5', '8-' (de la 8 al final).",
     )
     parser.add_argument(
@@ -290,6 +305,24 @@ def crear_parser() -> argparse.ArgumentParser:
                    help="Contraseña actual (si no la pones, se pide sin mostrarla en pantalla).")
     p.add_argument("-o", "--salida", help="PDF resultante (por defecto <nombre>_desbloqueado.pdf).")
     p.set_defaults(func=_cmd_quitar_contrasena)
+    p = sub.add_parser("marca-agua", help="Añade una marca de agua de texto o imagen.")
+    p.add_argument("archivo", help="PDF de origen.")
+    origen = p.add_mutually_exclusive_group(required=True)
+    origen.add_argument("-t", "--texto", help="Texto de la marca (\\n para varias líneas).")
+    origen.add_argument("-i", "--imagen", help="Imagen de la marca (PNG con transparencia ideal).")
+    p.add_argument("--opacidad", type=float, default=30,
+                   help="Opacidad en %% de 1 a 100 (por defecto 30).")
+    p.add_argument("--posicion", choices=core.POSICIONES_MARCA, default="centro",
+                   help="Dónde colocarla (por defecto centro; mosaico = repetida).")
+    p.add_argument("-r", "--rotacion", type=float,
+                   help="Grados en sentido antihorario (por defecto 45 con texto y 0 con imagen).")
+    p.add_argument("-s", "--tamano", type=float,
+                   help="Texto: tamaño de letra en puntos (60). Imagen: %% del ancho de página (50).")
+    p.add_argument("-c", "--color", default="#808080",
+                   help="Color del texto, p. ej. '#c00000' o red (por defecto gris).")
+    p.add_argument("-p", "--paginas", help="Rangos donde ponerla (por defecto, todas).")
+    p.add_argument("-o", "--salida", help="PDF resultante (por defecto <nombre>_marca.pdf).")
+    p.set_defaults(func=_cmd_marca_agua)
 
     p = sub.add_parser("info", help="Muestra el número de páginas de un PDF.")
     p.add_argument("archivo", help="PDF a consultar.")

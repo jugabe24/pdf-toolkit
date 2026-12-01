@@ -159,6 +159,32 @@ def test_sin_subcomando_falla():
     assert salida.value.code == 2
 
 
+# ---------- marca-agua ----------
+def test_marca_agua_texto(tmp_path):
+    doc = crear_pdf(tmp_path / "doc.pdf", paginas=2)
+    assert ejecutar("marca-agua", doc, "-t", "BORRADOR", "--opacidad", 50,
+                    "--posicion", "mosaico", "-p", "2") == 0
+    paginas = PdfReader(tmp_path / "doc_marca.pdf").pages
+    marcadas = [p.get_contents() is not None and b"/PdfToolkitMarca" in p.get_contents().get_data()
+                for p in paginas]
+    assert marcadas == [False, True]
+
+
+def test_marca_agua_imagen(tmp_path):
+    doc = crear_pdf(tmp_path / "doc.pdf", paginas=1)
+    logo = tmp_path / "logo.png"
+    Image.new("RGB", (30, 30), "blue").save(logo)
+    salida = tmp_path / "sal.pdf"
+    assert ejecutar("marca-agua", doc, "-i", logo, "-s", 20, "-o", salida) == 0
+    assert salida.is_file()
+
+
+def test_marca_agua_sin_texto_ni_imagen(tmp_path, capsys):
+    doc = crear_pdf(tmp_path / "doc.pdf", paginas=1)
+    with pytest.raises(SystemExit):
+        ejecutar("marca-agua", doc)
+
+
 # ---------- numerar ----------
 def test_numerar(tmp_path):
     doc = crear_pdf(tmp_path / "doc.pdf", paginas=3)

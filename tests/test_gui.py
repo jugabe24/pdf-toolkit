@@ -85,6 +85,31 @@ def test_pdf_a_imagenes_desde_la_interfaz(app, tmp_path):
     assert sorted(f.name for f in (tmp_path / "doc_imagenes").iterdir()) == ["doc_p1.jpg", "doc_p2.jpg"]
 
 
+def test_marca_de_agua_desde_la_interfaz(app, tmp_path):
+    doc = crear_pdf(tmp_path / "doc.pdf", paginas=2)
+    p = paginas.PaginaMarcaAgua()
+    p.entrada.fijar(doc)
+    assert p.salida.ruta().endswith("doc_marca.pdf")
+    p.ejecutar()  # sin texto
+    assert "texto" in p.estado.text()
+
+    p.texto.setText("BORRADOR")
+    p.posicion.setCurrentText("Repetida (mosaico)")
+    p.ejecutar()
+    esperar()
+    assert "Listo" in p.estado.text()
+    assert (tmp_path / "doc_marca.pdf").is_file()
+
+
+def test_marca_de_agua_cambia_campos_segun_tipo(app, tmp_path):
+    p = paginas.PaginaMarcaAgua()
+    p.entrada.fijar(crear_pdf(tmp_path / "doc.pdf", paginas=1))
+    p.tipo.setCurrentText("Imagen")
+    assert p.tamano.suffix() == " % ancho" and p.rotacion.value() == 0
+    p.ejecutar()
+    assert "imagen" in p.estado.text()
+
+
 def test_comprimir_desde_la_interfaz(app, tmp_path):
     from .test_core import crear_pdf_con_foto
 
