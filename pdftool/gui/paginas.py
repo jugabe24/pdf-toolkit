@@ -7,6 +7,7 @@ from pathlib import Path
 from PySide6.QtCore import Qt, QUrl
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
+    QCheckBox,
     QComboBox,
     QFormLayout,
     QFrame,
@@ -18,7 +19,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from pdftool import core
+from pdftool import core, metadatos
 from pdftool.core import PdfToolError
 
 from . import tema, worker
@@ -355,6 +356,51 @@ class PaginaPdfAImagenes(_PaginaUnPdf):
         return lambda: core.pdf_a_imagenes(entrada, carpeta, formato=formato, dpi=dpi)
 
 
+class PaginaMetadatos(_PaginaUnPdf):
+    titulo = "Editar metadatos"
+    icono = "🏷️"
+    subtitulo = (
+        "Cambia el título, el autor y otros datos guardados dentro del PDF. "
+        "Deja un campo vacío para borrarlo."
+    )
+    texto_boton = "Guardar metadatos"
+    sufijo_salida = "_metadatos.pdf"
+
+    def construir_opciones(self) -> None:
+        self.campos: dict[str, QLineEdit] = {}
+        for campo, etiqueta in metadatos.ETIQUETAS.items():
+            caja = QLineEdit()
+            caja.setPlaceholderText("(vacío)")
+            self.campos[campo] = caja
+            self._fila(etiqueta, caja)
+        self.borrar_todo = QCheckBox("Borrar todos los metadatos (también fechas y programa productor)")
+        self.borrar_todo.toggled.connect(self._borrar_todo_cambiado)
+        self._fila("", self.borrar_todo)
+
+    def _borrar_todo_cambiado(self, marcado: bool) -> None:
+        for caja in self.campos.values():
+            caja.setEnabled(not marcado)
+
+    def _entrada_cambiada(self, texto: str) -> None:
+        super()._entrada_cambiada(texto)
+        ruta = Path(texto.strip().strip('"'))
+        if not ruta.is_file():
+            return
+        try:
+            actuales = metadatos.leer_metadatos(ruta)
+        except PdfToolError:
+            return  # el aviso ya aparece en la línea de información
+        for campo, caja in self.campos.items():
+            caja.setText(actuales[campo])
+
+    def preparar(self):
+        entrada, salida = self._rutas()
+        if self.borrar_todo.isChecked():
+            return lambda: metadatos.editar_metadatos(entrada, salida, borrar_todo=True)
+        cambios = {campo: caja.text() for campo, caja in self.campos.items()}
+        return lambda: metadatos.editar_metadatos(entrada, salida, cambios)
+
+
 PAGINAS = [
     PaginaUnir,
     PaginaSeparar,
@@ -363,4 +409,5 @@ PAGINAS = [
     PaginaRotar,
     PaginaImagenesAPdf,
     PaginaPdfAImagenes,
+    PaginaMetadatos,
 ]

@@ -24,6 +24,7 @@ La interfaz usa un tema verde con fuentes propias (Outfit y Plus Jakarta Sans), 
 | Imágenes (JPG, PNG, WEBP...) -> PDF | ✅ | `imagenes-a-pdf` |
 | PDF -> imágenes (PNG / JPG) | ✅ | `pdf-a-imagenes` |
 | Ver el número de páginas | ✅ | `info` |
+| Ver y editar metadatos (título, autor, asunto...) | ✅ | `metadatos` |
 
 ## Tecnologías
 
@@ -102,6 +103,9 @@ python -m pdftool rotar escaneo.pdf 90 -p "2, 4" -o escaneo_ok.pdf   # -90 = ant
 python -m pdftool imagenes-a-pdf foto1.jpg foto2.png -o fotos.pdf
 python -m pdftool pdf-a-imagenes informe.pdf -d imagenes/ -f jpg --dpi 300
 python -m pdftool info informe.pdf
+python -m pdftool metadatos informe.pdf                          # muestra título, autor...
+python -m pdftool metadatos informe.pdf --titulo "Informe 2026" --autor "Ana" --asunto ""   # "" borra el campo
+python -m pdftool metadatos informe.pdf --borrar-todo -o limpio.pdf
 python -m pdftool --help            # ayuda general
 python -m pdftool rotar --help      # ayuda de un comando
 ```
@@ -133,6 +137,7 @@ Los tests de la interfaz se ejecutan sin abrir ventanas. En Linux sin escritorio
 pdf-toolkit/
 ├── pdftool/
 │   ├── core.py        # lógica: unir, separar, convertir...
+│   ├── metadatos.py   # lógica: ver y editar metadatos
 │   ├── cli.py         # línea de comandos
 │   ├── __main__.py    # python -m pdftool
 │   ├── gui/           # aplicación de escritorio (PySide6)
