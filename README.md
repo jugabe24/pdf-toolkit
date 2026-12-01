@@ -10,6 +10,8 @@ Incluye una **aplicación de escritorio** (ventana con una sección por operaci�
 
 ![Aviso al validar un formulario](docs/capturas/4_aviso.png)
 
+![Organizar páginas con miniaturas](docs/capturas/5_organizar.png)
+
 La interfaz usa un tema verde con fuentes propias (Outfit y Plus Jakarta Sans), sombras y animaciones. Todo el aspecto visual vive en `pdftool/ui_theme/` (ver su [README](pdftool/ui_theme/README.md)); para ver una demo del tema: `python -m pdftool.ui_theme`.
 
 ## Funciones
@@ -21,6 +23,7 @@ La interfaz usa un tema verde con fuentes propias (Outfit y Plus Jakarta Sans), 
 | Dividir un PDF por rangos (`1-3, 4-10`) | ✅ | `dividir` |
 | Extraer páginas concretas a un nuevo PDF | ✅ | `extraer` |
 | Rotar páginas (todas o algunas) | ✅ | `rotar` |
+| Organizar páginas con miniaturas: reordenar arrastrando y eliminar | ✅ | `reordenar`, `eliminar` |
 | Comprimir un PDF (reducir su tamaño) | ✅ | `comprimir` |
 | Numerar páginas y añadir encabezado / pie | ✅ | `numerar` |
 | Imágenes (JPG, PNG, WEBP...) -> PDF | ✅ | `imagenes-a-pdf` |
@@ -93,6 +96,8 @@ Se abre una ventana con una barra lateral. Para cada operación:
 
 En *Dividir por rangos* cada rango genera un PDF distinto; en *Extraer páginas* todo va a un único PDF.
 
+**Organizar páginas** muestra una miniatura de cada página. Arrástralas para cambiar el orden (o usa ◀ ▶ con varias seleccionadas), selecciona las que sobran y pulsa **🗑 Eliminar** o la tecla Supr. Cada miniatura indica su posición nueva y, si se ha movido, qué página era en el original. **↺ Restaurar** vuelve a empezar y **Guardar PDF** crea `<nombre>_organizado.pdf`; el original no se toca.
+
 **Niveles de compresión** (*Comprimir PDF* / `comprimir -n`):
 
 | Nivel | Imágenes | Para qué |
@@ -113,6 +118,8 @@ python -m pdftool separar informe.pdf -d paginas/
 python -m pdftool dividir libro.pdf "1-10, 11-20, 21-" -d capitulos/
 python -m pdftool extraer informe.pdf "1, 3, 5-7" -o resumen.pdf
 python -m pdftool rotar escaneo.pdf 90 -p "2, 4" -o escaneo_ok.pdf   # -90 = antihorario
+python -m pdftool reordenar informe.pdf "3, 1-2, 4-" -o ordenado.pdf   # las no indicadas se quitan
+python -m pdftool eliminar informe.pdf "2, 5-7" -o limpio.pdf
 python -m pdftool comprimir escaneo.pdf -n alta -o escaneo_ligero.pdf
 python -m pdftool numerar informe.pdf                                # "Página 1 de N" abajo, centrado
 python -m pdftool numerar informe.pdf -f "{n}" --posicion abajo-derecha -p "2-" -i 1
