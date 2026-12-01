@@ -91,6 +91,12 @@ def _cmd_pdf_a_imagenes(args: argparse.Namespace) -> list[Path]:
     return core.pdf_a_imagenes(args.archivo, carpeta, formato=args.formato, dpi=args.dpi)
 
 
+def _cmd_texto(args: argparse.Namespace) -> list[Path]:
+    salida = args.salida or _junto_a(args.archivo, "_texto", ".txt")
+    return [core.extraer_texto(args.archivo, salida, ocr=args.ocr, rangos=args.paginas,
+                               idiomas=args.idiomas)]
+
+
 def _cmd_info(args: argparse.Namespace) -> list[Path]:
     paginas = core.contar_paginas(args.archivo)
     print(f"{Path(args.archivo).name}: {paginas} página{'s' if paginas != 1 else ''}")
@@ -104,7 +110,7 @@ def crear_parser() -> argparse.ArgumentParser:
     """Construye el analizador de argumentos con todos los subcomandos."""
     parser = argparse.ArgumentParser(
         prog="pdftool",
-        description="PDF Toolkit: une, separa, extrae, rota, numera y convierte PDFs.",
+        description="PDF Toolkit: une, separa, extrae, rota, numera, convierte PDFs y extrae su texto.",
         epilog="Los rangos de páginas empiezan en 1. Ejemplos: '1-3, 5', '8-' (de la 8 al final).",
     )
     parser.add_argument(
@@ -171,6 +177,17 @@ def crear_parser() -> argparse.ArgumentParser:
     p.add_argument("--dpi", type=int, default=150,
                    help="Calidad: 72 pantalla, 150 normal, 300 impresión (por defecto 150).")
     p.set_defaults(func=_cmd_pdf_a_imagenes)
+
+    p = sub.add_parser("texto", help="Guarda el texto del PDF en un .txt (con OCR opcional).")
+    p.add_argument("archivo", help="PDF de origen.")
+    p.add_argument("-o", "--salida", help="Archivo .txt resultante (por defecto <nombre>_texto.txt).")
+    p.add_argument("-p", "--paginas", help="Rangos a extraer (por defecto, todas).")
+    p.add_argument("--ocr", choices=core.MODOS_OCR, default="no",
+                   help="no: solo texto digital (por defecto); auto: OCR en páginas escaneadas; "
+                        "siempre: OCR en todas. Necesita Tesseract instalado.")
+    p.add_argument("--idiomas", default=core.IDIOMAS_OCR,
+                   help=f"Idiomas del OCR en formato Tesseract (por defecto {core.IDIOMAS_OCR}).")
+    p.set_defaults(func=_cmd_texto)
 
     p = sub.add_parser("info", help="Muestra el número de páginas de un PDF.")
     p.add_argument("archivo", help="PDF a consultar.")

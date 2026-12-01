@@ -10,6 +10,8 @@ Incluye una **aplicación de escritorio** (ventana con una sección por operaci�
 
 ![Aviso al validar un formulario](docs/capturas/4_aviso.png)
 
+![Extraer texto con OCR](docs/capturas/5_extraer_texto.png)
+
 La interfaz usa un tema verde con fuentes propias (Outfit y Plus Jakarta Sans), sombras y animaciones. Todo el aspecto visual vive en `pdftool/ui_theme/` (ver su [README](pdftool/ui_theme/README.md)); para ver una demo del tema: `python -m pdftool.ui_theme`.
 
 ## Funciones
@@ -24,13 +26,15 @@ La interfaz usa un tema verde con fuentes propias (Outfit y Plus Jakarta Sans), 
 | Numerar páginas y añadir encabezado / pie | ✅ | `numerar` |
 | Imágenes (JPG, PNG, WEBP...) -> PDF | ✅ | `imagenes-a-pdf` |
 | PDF -> imágenes (PNG / JPG) | ✅ | `pdf-a-imagenes` |
+| Extraer el texto a un `.txt` (con OCR para escaneados) | ✅ | `texto` |
 | Ver el número de páginas | ✅ | `info` |
 
 ## Tecnologías
 
 - [pypdf](https://github.com/py-pdf/pypdf): unir, separar, rotar y numerar
 - [img2pdf](https://gitlab.mister-muffin.de/josch/img2pdf): imágenes -> PDF sin pérdida de calidad
-- [pypdfium2](https://github.com/pypdfium2-team/pypdfium2): PDF -> imágenes
+- [pypdfium2](https://github.com/pypdfium2-team/pypdfium2): PDF -> imágenes y extracción de texto
+- [Tesseract](https://github.com/tesseract-ocr/tesseract) (opcional, se instala aparte): OCR de páginas escaneadas
 - [Pillow](https://python-pillow.org/): tratamiento de imágenes
 - [PySide6](https://doc.qt.io/qtforpython/) (Qt): interfaz de escritorio
 - [pytest](https://pytest.org/): tests automáticos
@@ -107,6 +111,9 @@ python -m pdftool numerar informe.pdf -f "{n}" --posicion abajo-derecha -p "2-" 
 python -m pdftool numerar informe.pdf --encabezado "Informe anual" --pie "Confidencial"
 python -m pdftool imagenes-a-pdf foto1.jpg foto2.png -o fotos.pdf
 python -m pdftool pdf-a-imagenes informe.pdf -d imagenes/ -f jpg --dpi 300
+python -m pdftool texto informe.pdf -o informe.txt
+python -m pdftool texto escaneo.pdf --ocr auto           # OCR solo en páginas escaneadas
+python -m pdftool texto escaneo.pdf --ocr siempre -p "1-3"
 python -m pdftool info informe.pdf
 python -m pdftool --help            # ayuda general
 python -m pdftool rotar --help      # ayuda de un comando
@@ -115,6 +122,22 @@ python -m pdftool rotar --help      # ayuda de un comando
 `-o` / `-d` son opcionales: si no los pones, el resultado se guarda junto al archivo original (`informe_rotado.pdf`, `informe_paginas/`...).
 
 Si instalas el proyecto con `pip install .`, tendrás además los comandos `pdftool ...` (terminal) y `pdf-toolkit` (abre la ventana).
+
+## Extraer texto y OCR
+
+*Extraer texto* guarda el texto del PDF en un `.txt` (UTF-8) con una línea `===== Página N =====` antes de cada página.
+
+- **Sin OCR** (por defecto): saca el texto digital del PDF. Es instantáneo, pero un PDF escaneado son solo imágenes y no tiene texto; en ese caso la app te avisa de que actives el OCR.
+- **OCR en páginas escaneadas** (`--ocr auto`): usa el texto digital donde lo hay y reconoce con OCR solo las páginas sin texto.
+- **OCR en todas las páginas** (`--ocr siempre`): reconoce todas con OCR (útil si el texto digital sale mal).
+
+El OCR reconoce **español e inglés** (`--idiomas` para cambiarlo, p. ej. `spa`, `eng`, `fra`) y se hace en tu equipo con [Tesseract](https://github.com/tesseract-ocr/tesseract), un programa gratuito que **no viene incluido en el ejecutable** y hay que instalar aparte (solo si quieres OCR; el resto de funciones no lo necesitan):
+
+- **Windows**: instalador de [UB Mannheim](https://github.com/UB-Mannheim/tesseract/wiki). Durante la instalación, en *Additional language data*, marca **Spanish**. PDF Toolkit lo encuentra solo en `C:\Program Files\Tesseract-OCR`.
+- **macOS**: `brew install tesseract tesseract-lang`
+- **Linux**: `sudo apt install tesseract-ocr tesseract-ocr-spa`
+
+Si no está instalado, la app lo indica con estas mismas instrucciones. Si lo tienes en otra carpeta, pon la ruta completa de `tesseract` en la variable de entorno `TESSERACT_CMD`. Si falta el paquete de español, se usa solo el inglés.
 
 ## Crear el ejecutable tú mismo
 

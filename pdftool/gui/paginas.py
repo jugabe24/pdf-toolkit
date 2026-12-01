@@ -23,7 +23,7 @@ from pdftool import core
 from pdftool.core import PdfToolError
 
 from . import tema, worker
-from .widgets import FILTRO_PDF, ListaArchivos, SelectorRuta, boton, filtro_imagenes
+from .widgets import FILTRO_PDF, FILTRO_TXT, ListaArchivos, SelectorRuta, boton, filtro_imagenes
 
 
 def _info_paginas(ruta: str) -> str:
@@ -170,6 +170,7 @@ class _PaginaUnPdf(PaginaBase):
 
     sufijo_salida = ""  # p. ej. "_rotado.pdf" o "_paginas" (carpeta)
     salida_es_carpeta = False
+    filtro_salida = FILTRO_PDF
 
     def construir(self) -> None:
         self.entrada = SelectorRuta(SelectorRuta.ABRIR, FILTRO_PDF, "Elige o pega la ruta de un PDF")
@@ -179,7 +180,7 @@ class _PaginaUnPdf(PaginaBase):
         self._fila("", self.info)
         self.construir_opciones()
         modo = SelectorRuta.CARPETA if self.salida_es_carpeta else SelectorRuta.GUARDAR
-        self.salida = SelectorRuta(modo, FILTRO_PDF, "Se rellena automáticamente")
+        self.salida = SelectorRuta(modo, self.filtro_salida, "Se rellena automáticamente")
         self._fila("Carpeta de salida" if self.salida_es_carpeta else "Guardar como", self.salida)
         self.entrada.cambiada.connect(self._entrada_cambiada)
 
@@ -422,6 +423,43 @@ class PaginaPdfAImagenes(_PaginaUnPdf):
         return lambda: core.pdf_a_imagenes(entrada, carpeta, formato=formato, dpi=dpi)
 
 
+class PaginaExtraerTexto(_PaginaUnPdf):
+    titulo = "Extraer texto"
+    icono = "🔤"
+    subtitulo = (
+        "Guarda el texto del PDF en un archivo .txt. Para PDFs escaneados activa el OCR "
+        "(reconoce español e inglés; necesita Tesseract instalado)."
+    )
+    texto_boton = "Extraer texto"
+    sufijo_salida = "_texto.txt"
+    filtro_salida = FILTRO_TXT
+
+    MODOS_OCR = {
+        "Sin OCR (solo texto digital)": "no",
+        "OCR en páginas escaneadas": "auto",
+        "OCR en todas las páginas": "siempre",
+    }
+
+    def construir_opciones(self) -> None:
+        self.ocr = QComboBox()
+        self.ocr.addItems(list(self.MODOS_OCR))
+        self.ocr.setToolTip(
+            "El OCR reconoce el texto de las páginas escaneadas (imágenes). Es más lento."
+        )
+        self._fila("OCR", self.ocr)
+        self.rangos = QLineEdit()
+        self.rangos.setPlaceholderText("Vacío = todas las páginas (o p. ej. 1-3, 5)")
+        self._fila("Páginas", self.rangos)
+
+    def preparar(self):
+        entrada, salida = self._rutas()
+        ocr = self.MODOS_OCR[self.ocr.currentText()]
+        rangos = self.rangos.text().strip() or None
+        if ocr != "no":
+            core.comprobar_ocr()  # avisa al momento si falta Tesseract
+        return lambda: core.extraer_texto(entrada, salida, ocr=ocr, rangos=rangos)
+
+
 PAGINAS = [
     PaginaUnir,
     PaginaSeparar,
@@ -431,4 +469,5 @@ PAGINAS = [
     PaginaNumerar,
     PaginaImagenesAPdf,
     PaginaPdfAImagenes,
+    PaginaExtraerTexto,
 ]
