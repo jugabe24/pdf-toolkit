@@ -21,6 +21,7 @@ La interfaz usa un tema verde con fuentes propias (Outfit y Plus Jakarta Sans), 
 | Dividir un PDF por rangos (`1-3, 4-10`) | ✅ | `dividir` |
 | Extraer páginas concretas a un nuevo PDF | ✅ | `extraer` |
 | Rotar páginas (todas o algunas) | ✅ | `rotar` |
+| Comprimir un PDF (reducir su tamaño) | ✅ | `comprimir` |
 | Numerar páginas y añadir encabezado / pie | ✅ | `numerar` |
 | Imágenes (JPG, PNG, WEBP...) -> PDF | ✅ | `imagenes-a-pdf` |
 | PDF -> imágenes (PNG / JPG) | ✅ | `pdf-a-imagenes` |
@@ -29,7 +30,7 @@ La interfaz usa un tema verde con fuentes propias (Outfit y Plus Jakarta Sans), 
 
 ## Tecnologías
 
-- [pypdf](https://github.com/py-pdf/pypdf): unir, separar, rotar y numerar
+- [pypdf](https://github.com/py-pdf/pypdf): unir, separar, rotar, numerar y comprimir
 - [img2pdf](https://gitlab.mister-muffin.de/josch/img2pdf): imágenes -> PDF sin pérdida de calidad
 - [pypdfium2](https://github.com/pypdfium2-team/pypdfium2): PDF -> imágenes
 - [Pillow](https://python-pillow.org/): tratamiento de imágenes
@@ -93,6 +94,16 @@ Se abre una ventana con una barra lateral. Para cada operación:
 
 En *Dividir por rangos* cada rango genera un PDF distinto; en *Extraer páginas* todo va a un único PDF.
 
+**Niveles de compresión** (*Comprimir PDF* / `comprimir -n`):
+
+| Nivel | Imágenes | Para qué |
+|---|---|---|
+| `baja` | hasta 200 ppp, calidad JPEG 85 | casi sin pérdida visible |
+| `media` (por defecto) | hasta 150 ppp, calidad JPEG 70 | leer en pantalla e imprimir |
+| `alta` | hasta 96 ppp, calidad JPEG 50 | el archivo más pequeño, para enviar por correo |
+
+Comprimir ahorra sobre todo en PDFs con fotos o escaneos; en PDFs que son solo texto la mejora es pequeña. Las imágenes con transparencia se dejan intactas, y si el resultado no ocupa menos que el original se guarda una copia sin cambios.
+
 **Numerar páginas**: elige un formato (`Página {n} de {total}`, `{n}`, `- {n} -`... o escribe el tuyo), la posición (arriba o abajo; izquierda, centro o derecha) y el número por el que empezar. Con *Páginas* = `2-` la portada queda sin número. El encabezado y el pie se escriben centrados y también admiten `{n}` y `{total}` (`{total}` es el último número que se escribe).
 
 ## Usar desde la terminal
@@ -103,6 +114,7 @@ python -m pdftool separar informe.pdf -d paginas/
 python -m pdftool dividir libro.pdf "1-10, 11-20, 21-" -d capitulos/
 python -m pdftool extraer informe.pdf "1, 3, 5-7" -o resumen.pdf
 python -m pdftool rotar escaneo.pdf 90 -p "2, 4" -o escaneo_ok.pdf   # -90 = antihorario
+python -m pdftool comprimir escaneo.pdf -n alta -o escaneo_ligero.pdf
 python -m pdftool numerar informe.pdf                                # "Página 1 de N" abajo, centrado
 python -m pdftool numerar informe.pdf -f "{n}" --posicion abajo-derecha -p "2-" -i 1
 python -m pdftool numerar informe.pdf --encabezado "Informe anual" --pie "Confidencial"
@@ -142,7 +154,7 @@ Los tests de la interfaz se ejecutan sin abrir ventanas. En Linux sin escritorio
 ```
 pdf-toolkit/
 ├── pdftool/
-│   ├── core.py        # lógica: unir, separar, convertir...
+│   ├── core.py        # lógica: unir, separar, comprimir, convertir...
 │   ├── metadatos.py   # lógica: ver y editar metadatos
 │   ├── cli.py         # línea de comandos
 │   ├── __main__.py    # python -m pdftool
