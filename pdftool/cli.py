@@ -8,6 +8,7 @@ Ejemplos:
     python -m pdftool unir a.pdf b.pdf -o unido.pdf
     python -m pdftool dividir doc.pdf "1-3, 4-" -d trozos
     python -m pdftool info doc.pdf
+    python -m pdftool metadatos doc.pdf --titulo "Informe" --autor "Ana"
 """
 
 from __future__ import annotations
@@ -18,7 +19,7 @@ import sys
 from pathlib import Path
 from typing import Sequence
 
-from pdftool import __version__, core, formularios
+from pdftool import __version__, core, formularios, metadatos
 from pdftool.core import PdfToolError
 
 
@@ -157,6 +158,18 @@ def _cmd_info(args: argparse.Namespace) -> list[Path]:
     return []
 
 
+def _cmd_metadatos(args: argparse.Namespace) -> list[Path]:
+    cambios = {campo: getattr(args, campo) for campo in metadatos.CAMPOS}
+    if not args.borrar_todo and all(v is None for v in cambios.values()):
+        # Sin cambios: solo mostramos los metadatos actuales
+        print(Path(args.archivo).name)
+        for campo, valor in metadatos.leer_metadatos(args.archivo).items():
+            print(f"  {metadatos.ETIQUETAS[campo]}: {valor or '(vacío)'}")
+        return []
+    salida = args.salida or _junto_a(args.archivo, "_metadatos")
+    return [metadatos.editar_metadatos(args.archivo, salida, cambios, borrar_todo=args.borrar_todo)]
+
+
 # --------------------------------------------------------------------------- #
 # Definición de los argumentos
 # --------------------------------------------------------------------------- #
@@ -281,6 +294,23 @@ def crear_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("info", help="Muestra el número de páginas de un PDF.")
     p.add_argument("archivo", help="PDF a consultar.")
     p.set_defaults(func=_cmd_info)
+
+    p = sub.add_parser(
+        "metadatos",
+        help="Muestra o cambia el título, autor y otros metadatos.",
+        description="Sin opciones muestra los metadatos. Con opciones guarda una copia cambiada; "
+                    "un valor vacío (\"\") borra ese campo.",
+    )
+    p.add_argument("archivo", help="PDF de origen.")
+    p.add_argument("--titulo", help="Nuevo título.")
+    p.add_argument("--autor", help="Nuevo autor.")
+    p.add_argument("--asunto", help="Nuevo asunto.")
+    p.add_argument("--palabras-clave", dest="palabras_clave", help="Nuevas palabras clave.")
+    p.add_argument("--creador", help="Programa creador.")
+    p.add_argument("--borrar-todo", action="store_true",
+                   help="Quita todos los metadatos (se aplican después los que indiques).")
+    p.add_argument("-o", "--salida", help="PDF resultante (por defecto <nombre>_metadatos.pdf).")
+    p.set_defaults(func=_cmd_metadatos)
 
     return parser
 

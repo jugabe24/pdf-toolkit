@@ -32,6 +32,7 @@ La interfaz usa un tema verde con fuentes propias (Outfit y Plus Jakarta Sans), 
 | Proteger con contraseña (cifrado AES-256) | ✅ | `proteger` |
 | Quitar la contraseña (sabiéndola) | ✅ | `quitar-contrasena` |
 | Ver el número de páginas | ✅ | `info` |
+| Ver y editar metadatos (título, autor, asunto...) | ✅ | `metadatos` |
 
 ## Tecnologías
 
@@ -136,6 +137,9 @@ python -m pdftool info informe.pdf
 python -m pdftool campos solicitud.pdf                       # lista los campos del formulario
 python -m pdftool rellenar solicitud.pdf -j datos.json -o hecho.pdf
 python -m pdftool rellenar solicitud.pdf -v "Nombre=Ana" -v "Acepto=sí" --aplanar
+python -m pdftool metadatos informe.pdf                          # muestra título, autor...
+python -m pdftool metadatos informe.pdf --titulo "Informe 2026" --autor "Ana" --asunto ""   # "" borra el campo
+python -m pdftool metadatos informe.pdf --borrar-todo -o limpio.pdf
 python -m pdftool --help            # ayuda general
 python -m pdftool rotar --help      # ayuda de un comando
 ```
@@ -178,6 +182,7 @@ pdf-toolkit/
 ├── pdftool/
 │   ├── core.py        # lógica: unir, separar, comprimir, convertir...
 │   ├── formularios.py # lógica: leer y rellenar formularios PDF
+│   ├── metadatos.py   # lógica: ver y editar metadatos
 │   ├── cli.py         # línea de comandos
 │   ├── __main__.py    # python -m pdftool
 │   ├── gui/           # aplicación de escritorio (PySide6)
