@@ -17,6 +17,14 @@ from pathlib import Path
 RAIZ = Path(__file__).resolve().parent
 
 
+EXCLUIR = [
+    "tkinter", "numpy", "lxml",
+    "PySide6.QtQml", "PySide6.QtQuick", "PySide6.QtNetwork", "PySide6.QtPdf",
+    "PySide6.QtVirtualKeyboard", "PySide6.QtWebEngineCore", "PySide6.QtMultimedia",
+    "PySide6.QtOpenGL", "PySide6.Qt3DCore",
+]
+
+
 def argumentos() -> list[str]:
     """Opciones que se pasan a PyInstaller."""
     args = [
@@ -32,11 +40,14 @@ def argumentos() -> list[str]:
         "--collect-all", "pypdfium2",
         "--collect-all", "pypdfium2_raw",
     ]
-    # Icono opcional, si algún día se añade
-    for icono in (RAIZ / "pdftool" / "ui_theme" / "icon.ico", RAIZ / "pdftool" / "ui_theme" / "icon.icns"):
-        if icono.is_file():
-            args += ["--icon", str(icono)]
-            break
+    # Módulos que no usamos y que solo engordarían el ejecutable
+    for modulo in EXCLUIR:
+        args += ["--exclude-module", modulo]
+    # Icono: .icns en macOS, .ico en el resto (si existe)
+    extension = "icns" if sys.platform == "darwin" else "ico"
+    icono = RAIZ / "pdftool" / "ui_theme" / f"icon.{extension}"
+    if icono.is_file():
+        args += ["--icon", str(icono)]
     return args
 
 

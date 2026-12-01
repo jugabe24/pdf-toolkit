@@ -26,7 +26,25 @@ Incluye una **aplicación de escritorio** (ventana con una sección por operaci�
 - [PySide6](https://doc.qt.io/qtforpython/) (Qt): interfaz de escritorio
 - [pytest](https://pytest.org/): tests automáticos
 
-## Instalación
+## Descargar y abrir sin terminal (recomendado)
+
+1. Entra en **[Releases → última versión](https://github.com/jugabe24/pdf-toolkit/releases/latest)**.
+2. Descarga el archivo de tu sistema:
+   - Windows: `PDFToolkit-Windows.zip`
+   - macOS: `PDFToolkit-macOS.zip`
+   - Linux: `PDFToolkit-Linux.tar.gz`
+3. Descomprímelo y abre **`PDFToolkit.exe`** (dentro de la carpeta `PDFToolkit`). No hace falta instalar Python.
+   - Para tenerlo a mano: clic derecho en `PDFToolkit.exe` → *Enviar a → Escritorio (crear acceso directo)*.
+   - **Windows** puede mostrar «Windows protegió su PC» porque el programa no está firmado: pulsa *Más información → Ejecutar de todas formas*.
+   - **macOS**: la primera vez, clic derecho sobre `PDFToolkit.app` → *Abrir* → *Abrir*.
+
+Estos archivos se generan solos con GitHub Actions cada vez que se actualiza `main` (pestaña *Actions → Ejecutables*).
+
+### Alternativa: doble clic desde el código
+
+Si has descargado el código y tienes Python instalado, haz doble clic en **`Abrir PDF Toolkit.bat`** (Windows) o **`Abrir PDF Toolkit.command`** (macOS). La primera vez prepara todo automáticamente (tarda un par de minutos); las siguientes abre la app al momento.
+
+## Instalación (para desarrollar)
 
 ```bash
 git clone https://github.com/jugabe24/pdf-toolkit.git
@@ -84,7 +102,7 @@ python -m pdftool rotar --help      # ayuda de un comando
 
 Si instalas el proyecto con `pip install .`, tendrás además los comandos `pdftool ...` (terminal) y `pdf-toolkit` (abre la ventana).
 
-## Crear un ejecutable (sin necesitar Python)
+## Crear el ejecutable tú mismo
 
 ```bash
 pip install -r requirements-dev.txt
@@ -113,6 +131,7 @@ pdf-toolkit/
 │   └── ui_theme/      # aspecto visual: colores, fuentes, animaciones
 ├── tests/             # tests automáticos (lógica, terminal e interfaz)
 ├── build_exe.py       # genera el ejecutable con PyInstaller
+├── .github/workflows/ # compila y publica los ejecutables automáticamente
 ├── requirements.txt
 └── README.md
 ```
