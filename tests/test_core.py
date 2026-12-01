@@ -178,3 +178,58 @@ def test_salida_crea_carpeta_padre(tmp_path):
     assert core.contar_paginas(unido) == 3
     assert core.contar_paginas(extracto) == 1
     assert core.contar_paginas(rotado) == 2
+
+
+# ---------- numerar páginas ----------
+def textos(ruta):
+    return [p.extract_text() for p in PdfReader(ruta).pages]
+
+
+def test_numerar_paginas_por_defecto(tmp_path):
+    doc = crear_pdf(tmp_path / "doc.pdf", paginas=3)
+    salida = core.numerar_paginas(doc, tmp_path / "num.pdf")
+    assert textos(salida) == ["Página 1 de 3", "Página 2 de 3", "Página 3 de 3"]
+    assert anchos(salida) == [200, 201, 202]  # no cambia el tamaño de las páginas
+
+
+def test_numerar_saltando_portada_y_empezando_en_otro_numero(tmp_path):
+    doc = crear_pdf(tmp_path / "doc.pdf", paginas=4)
+    salida = core.numerar_paginas(
+        doc, tmp_path / "num.pdf", formato="{n}/{total}", rangos="2-", inicio=10
+    )
+    assert textos(salida) == ["", "10/12", "11/12", "12/12"]
+
+
+def test_numerar_con_encabezado_y_pie(tmp_path):
+    doc = crear_pdf(tmp_path / "doc.pdf", paginas=2, ancho=600)
+    salida = core.numerar_paginas(
+        doc, tmp_path / "num.pdf", formato="{n}", posicion="arriba-derecha",
+        encabezado="Informe (año 2026) €", pie="Confidencial",
+    )
+    primera = textos(salida)[0]
+    for trozo in ("Informe (año 2026) €", "1", "Confidencial"):
+        assert trozo in primera
+
+
+def test_numerar_pagina_girada(tmp_path):
+    doc = crear_pdf(tmp_path / "doc.pdf", paginas=1)
+    girado = core.rotar_paginas(doc, 90, tmp_path / "girado.pdf")
+    salida = core.numerar_paginas(girado, tmp_path / "num.pdf", formato="{n}")
+    pagina = PdfReader(salida).pages[0]
+    assert pagina.extract_text() == "1"
+    # Se ve igual que antes: apaisada
+    assert (float(pagina.mediabox.width), float(pagina.mediabox.height)) == (300, 200)
+
+
+@pytest.mark.parametrize("opciones", [
+    {"posicion": "en-medio"},
+    {"formato": "", "encabezado": "", "pie": ""},
+    {"tamano": 200},
+    {"rangos": "9"},
+    {"pie": "日本語"},
+])
+def test_numerar_errores(tmp_path, opciones):
+    doc = crear_pdf(tmp_path / "doc.pdf", paginas=2)
+    with pytest.raises(PdfToolError):
+        core.numerar_paginas(doc, tmp_path / "num.pdf", **opciones)
+    assert not (tmp_path / "num.pdf").exists()

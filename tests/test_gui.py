@@ -97,3 +97,18 @@ def test_comprimir_desde_la_interfaz(app, tmp_path):
     esperar()
     assert (tmp_path / "foto_comprimido.pdf").stat().st_size < doc.stat().st_size
     assert "→" in p.estado.text()
+
+
+def test_numerar_desde_la_interfaz(app, tmp_path):
+    from pypdf import PdfReader
+
+    doc = crear_pdf(tmp_path / "doc.pdf", paginas=2)
+    p = paginas.PaginaNumerar()
+    p.entrada.fijar(doc)
+    assert p.salida.ruta().endswith("doc_numerado.pdf")
+    p.formato.setCurrentText("{n} / {total}")
+    p.encabezado.setText("Mi informe")
+    p.ejecutar()
+    esperar()
+    textos = [pg.extract_text() for pg in PdfReader(tmp_path / "doc_numerado.pdf").pages]
+    assert textos == ["Mi informe\n1 / 2", "Mi informe\n2 / 2"]

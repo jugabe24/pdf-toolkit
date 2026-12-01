@@ -157,3 +157,17 @@ def test_sin_subcomando_falla():
     with pytest.raises(SystemExit) as salida:
         ejecutar()
     assert salida.value.code == 2
+
+
+# ---------- numerar ----------
+def test_numerar(tmp_path):
+    doc = crear_pdf(tmp_path / "doc.pdf", paginas=3)
+    assert ejecutar("numerar", doc, "-f", "{n}", "-i", "5", "--pie", "Borrador") == 0
+    textos = [p.extract_text() for p in PdfReader(tmp_path / "doc_numerado.pdf").pages]
+    assert textos == ["5\nBorrador", "6\nBorrador", "7\nBorrador"]
+
+
+def test_numerar_posicion_no_valida(tmp_path):
+    doc = crear_pdf(tmp_path / "doc.pdf", paginas=1)
+    with pytest.raises(SystemExit):
+        ejecutar("numerar", doc, "--posicion", "centro")

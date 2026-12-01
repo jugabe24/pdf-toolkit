@@ -71,6 +71,23 @@ def _cmd_comprimir(args: argparse.Namespace) -> list[Path]:
     return [creado]
 
 
+def _cmd_numerar(args: argparse.Namespace) -> list[Path]:
+    salida = args.salida or _junto_a(args.archivo, "_numerado")
+    return [
+        core.numerar_paginas(
+            args.archivo,
+            salida,
+            formato=args.formato,
+            posicion=args.posicion,
+            inicio=args.inicio,
+            rangos=args.paginas,
+            encabezado=args.encabezado,
+            pie=args.pie,
+            tamano=args.tamano,
+        )
+    ]
+
+
 def _cmd_imagenes_a_pdf(args: argparse.Namespace) -> list[Path]:
     salida = args.salida or _junto_a(args.imagenes[0], "")
     return [core.imagenes_a_pdf(args.imagenes, salida)]
@@ -94,7 +111,7 @@ def crear_parser() -> argparse.ArgumentParser:
     """Construye el analizador de argumentos con todos los subcomandos."""
     parser = argparse.ArgumentParser(
         prog="pdftool",
-        description="PDF Toolkit: une, separa, extrae, rota, comprime y convierte PDFs.",
+        description="PDF Toolkit: une, separa, extrae, rota, numera, comprime y convierte PDFs.",
         epilog="Los rangos de páginas empiezan en 1. Ejemplos: '1-3, 5', '8-' (de la 8 al final).",
     )
     parser.add_argument(
@@ -138,6 +155,21 @@ def crear_parser() -> argparse.ArgumentParser:
                    help="baja = más calidad, alta = archivo más pequeño (por defecto media).")
     p.add_argument("-o", "--salida", help="PDF resultante (por defecto <nombre>_comprimido.pdf).")
     p.set_defaults(func=_cmd_comprimir)
+    p = sub.add_parser("numerar", help="Añade números de página, encabezado y pie.")
+    p.add_argument("archivo", help="PDF a numerar.")
+    p.add_argument("-f", "--formato", default="Página {n} de {total}",
+                   help="Texto del número: {n} = página, {total} = última "
+                        "(por defecto \"Página {n} de {total}\"; \"\" = sin número).")
+    p.add_argument("--posicion", choices=core.POSICIONES_NUMERO, default="abajo-centro",
+                   help="Dónde va el número (por defecto abajo-centro).")
+    p.add_argument("-i", "--inicio", type=int, default=1,
+                   help="Número de la primera página numerada (por defecto 1).")
+    p.add_argument("-p", "--paginas", help="Páginas a numerar, p. ej. \"2-\" (por defecto, todas).")
+    p.add_argument("--encabezado", default="", help="Texto centrado arriba (admite {n} y {total}).")
+    p.add_argument("--pie", default="", help="Texto centrado abajo (admite {n} y {total}).")
+    p.add_argument("--tamano", type=float, default=10, help="Tamaño de letra (por defecto 10).")
+    p.add_argument("-o", "--salida", help="PDF resultante (por defecto <nombre>_numerado.pdf).")
+    p.set_defaults(func=_cmd_numerar)
 
     p = sub.add_parser("imagenes-a-pdf", help="Convierte imágenes en un PDF.")
     p.add_argument("imagenes", nargs="+", help="Imágenes, una por página.")
