@@ -162,3 +162,35 @@ def test_proteger_y_quitar_desde_la_interfaz(app, tmp_path):
     q.ejecutar()
     esperar()
     assert core.contar_paginas(tmp_path / "doc_protegido_desbloqueado.pdf") == 2
+
+
+def test_ventana_baja_no_aplasta_los_campos(app):
+    """Con poca altura la página se desplaza en vez de aplastar los campos."""
+    from PySide6.QtWidgets import QAbstractSpinBox, QComboBox, QLineEdit
+
+    v = VentanaPrincipal()
+    v.setFixedSize(900, 420)
+    v.show()
+    for fila in range(v.navegacion.count()):
+        v.navegacion.setCurrentRow(fila)
+        QApplication.processEvents()
+        pagina = v.paginas.currentWidget()
+        for campo in pagina.findChildren(QLineEdit):
+            interno = isinstance(campo.parent(), (QComboBox, QAbstractSpinBox))
+            if campo.isVisible() and not interno:
+                assert campo.height() >= campo.sizeHint().height(), type(pagina).__name__
+    v.close()
+    v.deleteLater()
+    QApplication.processEvents()
+
+
+def test_etiqueta_centrada_con_su_campo(app):
+    p = paginas.PaginaOrganizar()
+    p.show()
+    QApplication.processEvents()
+    etiqueta = p.formulario.labelForField(p.salida)
+    assert abs(etiqueta.geometry().center().y() - p.salida.geometry().center().y()) <= 2
+    assert p.salida.campo.height() == p.salida.b_elegir.height()
+    p.close()
+    p.deleteLater()
+    QApplication.processEvents()
