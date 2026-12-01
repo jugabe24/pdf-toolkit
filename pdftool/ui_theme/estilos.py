@@ -324,6 +324,22 @@ QListWidget::item:selected, QListView::item:selected {{
     color: {C['primario_pulsado']};
 }}
 
+/* Miniaturas de "Organizar páginas" */
+QListWidget#cuadriculaPaginas {{ padding: 10px; }}
+QListWidget#cuadriculaPaginas::item {{
+    padding: 8px 6px 6px 6px;
+    margin: 0;
+    border: 2px solid transparent;
+    border-radius: 10px;
+    color: {C['texto_suave']};
+}}
+QListWidget#cuadriculaPaginas::item:hover {{ background: #EAF5EE; }}
+QListWidget#cuadriculaPaginas::item:selected {{
+    background: {C['primario_suave']};
+    border: 2px solid {C['primario']};
+    color: {C['primario_pulsado']};
+}}
+
 /* ================================================================ */
 /*  Barra de progreso                                               */
 /* ================================================================ */
