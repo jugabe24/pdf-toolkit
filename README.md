@@ -23,11 +23,14 @@ La interfaz usa un tema verde con fuentes propias (Outfit y Plus Jakarta Sans), 
 | Rotar páginas (todas o algunas) | ✅ | `rotar` |
 | Imágenes (JPG, PNG, WEBP...) -> PDF | ✅ | `imagenes-a-pdf` |
 | PDF -> imágenes (PNG / JPG) | ✅ | `pdf-a-imagenes` |
+| Proteger con contraseña (cifrado AES-256) | ✅ | `proteger` |
+| Quitar la contraseña (sabiéndola) | ✅ | `quitar-contrasena` |
 | Ver el número de páginas | ✅ | `info` |
 
 ## Tecnologías
 
-- [pypdf](https://github.com/py-pdf/pypdf): unir, separar y rotar
+- [pypdf](https://github.com/py-pdf/pypdf): unir, separar, rotar y cifrar
+- [cryptography](https://cryptography.io/): cifrado AES-256 para las contraseñas
 - [img2pdf](https://gitlab.mister-muffin.de/josch/img2pdf): imágenes -> PDF sin pérdida de calidad
 - [pypdfium2](https://github.com/pypdfium2-team/pypdfium2): PDF -> imágenes
 - [Pillow](https://python-pillow.org/): tratamiento de imágenes
@@ -101,6 +104,8 @@ python -m pdftool extraer informe.pdf "1, 3, 5-7" -o resumen.pdf
 python -m pdftool rotar escaneo.pdf 90 -p "2, 4" -o escaneo_ok.pdf   # -90 = antihorario
 python -m pdftool imagenes-a-pdf foto1.jpg foto2.png -o fotos.pdf
 python -m pdftool pdf-a-imagenes informe.pdf -d imagenes/ -f jpg --dpi 300
+python -m pdftool proteger informe.pdf -o informe_seguro.pdf   # pide la contraseña sin mostrarla
+python -m pdftool quitar-contrasena informe_seguro.pdf -c "mi clave"
 python -m pdftool info informe.pdf
 python -m pdftool --help            # ayuda general
 python -m pdftool rotar --help      # ayuda de un comando
@@ -148,7 +153,7 @@ La lógica (`core.py`) está separada de la interfaz, así que se puede probar d
 
 ### Problemas frecuentes
 
-- **"está protegido con contraseña"**: quita antes la contraseña del PDF; los PDFs cifrados no se pueden editar.
+- **"está protegido con contraseña"**: quita antes la contraseña con *Quitar contraseña* (o `quitar-contrasena`); los PDFs cifrados no se pueden editar.
 - **Linux: la ventana no abre por falta de librerías (`libEGL`, `xcb`)**: instala `libegl1 libxkbcommon-x11-0 libxcb-cursor0` con el gestor de paquetes.
 
 ## Licencia

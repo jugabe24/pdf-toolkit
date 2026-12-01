@@ -83,3 +83,28 @@ def test_pdf_a_imagenes_desde_la_interfaz(app, tmp_path):
     p.ejecutar()
     esperar()
     assert sorted(f.name for f in (tmp_path / "doc_imagenes").iterdir()) == ["doc_p1.jpg", "doc_p2.jpg"]
+
+
+def test_proteger_y_quitar_desde_la_interfaz(app, tmp_path):
+    doc = crear_pdf(tmp_path / "doc.pdf", paginas=2)
+    p = paginas.PaginaProteger()
+    p.entrada.fijar(doc)
+    assert p.salida.ruta().endswith("doc_protegido.pdf")
+    p.contrasena.setText("clave")
+    p.repetir.setText("otra")
+    p.ejecutar()
+    assert "no coinciden" in p.estado.text()
+    p.repetir.setText("clave")
+    p.ejecutar()
+    esperar()
+    protegido = tmp_path / "doc_protegido.pdf"
+    assert core.esta_protegido(protegido)
+
+    q = paginas.PaginaQuitarContrasena()
+    q.entrada.fijar(protegido)
+    assert "Protegido" in q.info.text()
+    assert q.salida.ruta().endswith("doc_protegido_desbloqueado.pdf")
+    q.contrasena.setText("clave")
+    q.ejecutar()
+    esperar()
+    assert core.contar_paginas(tmp_path / "doc_protegido_desbloqueado.pdf") == 2

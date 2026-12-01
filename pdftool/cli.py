@@ -13,6 +13,7 @@ Ejemplos:
 from __future__ import annotations
 
 import argparse
+import getpass
 import sys
 from pathlib import Path
 from typing import Sequence
@@ -74,6 +75,26 @@ def _cmd_pdf_a_imagenes(args: argparse.Namespace) -> list[Path]:
     return core.pdf_a_imagenes(args.archivo, carpeta, formato=args.formato, dpi=args.dpi)
 
 
+def _contrasena(args: argparse.Namespace, confirmar: bool) -> str:
+    """Usa -c si se ha dado; si no, la pide por teclado sin mostrarla."""
+    if args.contrasena:
+        return args.contrasena
+    contrasena = getpass.getpass("Contraseña: ")
+    if confirmar and contrasena != getpass.getpass("Repite la contraseña: "):
+        raise PdfToolError("Las contraseñas no coinciden.")
+    return contrasena
+
+
+def _cmd_proteger(args: argparse.Namespace) -> list[Path]:
+    salida = args.salida or _junto_a(args.archivo, "_protegido")
+    return [core.proteger_pdf(args.archivo, _contrasena(args, confirmar=True), salida)]
+
+
+def _cmd_quitar_contrasena(args: argparse.Namespace) -> list[Path]:
+    salida = args.salida or _junto_a(args.archivo, "_desbloqueado")
+    return [core.quitar_contrasena(args.archivo, _contrasena(args, confirmar=False), salida)]
+
+
 def _cmd_info(args: argparse.Namespace) -> list[Path]:
     paginas = core.contar_paginas(args.archivo)
     print(f"{Path(args.archivo).name}: {paginas} página{'s' if paginas != 1 else ''}")
@@ -87,7 +108,7 @@ def crear_parser() -> argparse.ArgumentParser:
     """Construye el analizador de argumentos con todos los subcomandos."""
     parser = argparse.ArgumentParser(
         prog="pdftool",
-        description="PDF Toolkit: une, separa, extrae, rota y convierte PDFs.",
+        description="PDF Toolkit: une, separa, extrae, rota, convierte y protege PDFs.",
         epilog="Los rangos de páginas empiezan en 1. Ejemplos: '1-3, 5', '8-' (de la 8 al final).",
     )
     parser.add_argument(
@@ -138,6 +159,20 @@ def crear_parser() -> argparse.ArgumentParser:
     p.add_argument("--dpi", type=int, default=150,
                    help="Calidad: 72 pantalla, 150 normal, 300 impresión (por defecto 150).")
     p.set_defaults(func=_cmd_pdf_a_imagenes)
+
+    p = sub.add_parser("proteger", help="Protege un PDF con contraseña (AES-256).")
+    p.add_argument("archivo", help="PDF a proteger.")
+    p.add_argument("-c", "--contrasena",
+                   help="Contraseña (si no la pones, se pide sin mostrarla en pantalla).")
+    p.add_argument("-o", "--salida", help="PDF resultante (por defecto <nombre>_protegido.pdf).")
+    p.set_defaults(func=_cmd_proteger)
+
+    p = sub.add_parser("quitar-contrasena", help="Quita la contraseña de un PDF (hay que saberla).")
+    p.add_argument("archivo", help="PDF protegido.")
+    p.add_argument("-c", "--contrasena",
+                   help="Contraseña actual (si no la pones, se pide sin mostrarla en pantalla).")
+    p.add_argument("-o", "--salida", help="PDF resultante (por defecto <nombre>_desbloqueado.pdf).")
+    p.set_defaults(func=_cmd_quitar_contrasena)
 
     p = sub.add_parser("info", help="Muestra el número de páginas de un PDF.")
     p.add_argument("archivo", help="PDF a consultar.")

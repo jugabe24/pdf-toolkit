@@ -132,3 +132,37 @@ def test_salida_crea_carpeta_padre(tmp_path):
     assert core.contar_paginas(unido) == 3
     assert core.contar_paginas(extracto) == 1
     assert core.contar_paginas(rotado) == 2
+
+
+# ---------- proteger / quitar contraseña ----------
+def test_proteger_y_quitar_contrasena(tmp_path):
+    doc = crear_pdf(tmp_path / "doc.pdf", paginas=3, ancho=100)
+    protegido = core.proteger_pdf(doc, "secreta", tmp_path / "protegido.pdf")
+    assert core.esta_protegido(protegido)
+    assert not core.esta_protegido(doc)
+    with pytest.raises(PdfToolError, match="protegido"):
+        core.contar_paginas(protegido)
+
+    libre = core.quitar_contrasena(protegido, "secreta", tmp_path / "libre.pdf")
+    assert not core.esta_protegido(libre)
+    assert anchos(libre) == [100, 101, 102]
+
+
+def test_proteger_requiere_contrasena(tmp_path):
+    doc = crear_pdf(tmp_path / "doc.pdf")
+    with pytest.raises(PdfToolError):
+        core.proteger_pdf(doc, "", tmp_path / "x.pdf")
+
+
+def test_quitar_contrasena_incorrecta(tmp_path):
+    doc = crear_pdf(tmp_path / "doc.pdf")
+    protegido = core.proteger_pdf(doc, "secreta", tmp_path / "protegido.pdf")
+    with pytest.raises(PdfToolError, match="no es correcta"):
+        core.quitar_contrasena(protegido, "otra", tmp_path / "x.pdf")
+    assert not (tmp_path / "x.pdf").exists()
+
+
+def test_quitar_contrasena_a_pdf_sin_contrasena(tmp_path):
+    doc = crear_pdf(tmp_path / "doc.pdf")
+    with pytest.raises(PdfToolError, match="no está protegido"):
+        core.quitar_contrasena(doc, "da igual", tmp_path / "x.pdf")
