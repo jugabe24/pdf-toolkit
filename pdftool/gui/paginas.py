@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QProgressBar,
     QScrollArea,
+    QSpinBox,
     QVBoxLayout,
     QWidget,
 )
@@ -303,6 +304,72 @@ class PaginaRotar(_PaginaUnPdf):
         return lambda: core.rotar_paginas(entrada, grados, salida, rangos=rangos)
 
 
+class PaginaNumerar(_PaginaUnPdf):
+    titulo = "Numerar páginas"
+    icono = "🔢"
+    subtitulo = (
+        "Añade el número de página y, si quieres, un encabezado o un pie. "
+        "En los textos, {n} es el número de página y {total} el último."
+    )
+    texto_boton = "Numerar"
+    sufijo_salida = "_numerado.pdf"
+
+    FORMATOS = ["Página {n} de {total}", "{n}", "{n} / {total}", "- {n} -", "Sin número"]
+    POSICIONES = {
+        "Abajo, centrado": "abajo-centro",
+        "Abajo, a la derecha": "abajo-derecha",
+        "Abajo, a la izquierda": "abajo-izquierda",
+        "Arriba, centrado": "arriba-centro",
+        "Arriba, a la derecha": "arriba-derecha",
+        "Arriba, a la izquierda": "arriba-izquierda",
+    }
+
+    def construir_opciones(self) -> None:
+        self.formato = QComboBox()
+        self.formato.setEditable(True)  # se puede escribir un formato propio
+        self.formato.addItems(self.FORMATOS)
+        self._fila("Formato", self.formato)
+        self.posicion = QComboBox()
+        self.posicion.addItems(list(self.POSICIONES))
+        self._fila("Posición", self.posicion)
+        self.inicio = QSpinBox()
+        self.inicio.setRange(0, 99999)
+        self.inicio.setValue(1)
+        self._fila("Empezar en", self.inicio)
+        self.rangos = QLineEdit()
+        self.rangos.setPlaceholderText("Vacío = todas (o p. ej. 2- para saltar la portada)")
+        self._fila("Páginas", self.rangos)
+        self.encabezado = QLineEdit()
+        self.encabezado.setPlaceholderText("Opcional, centrado arriba")
+        self._fila("Encabezado", self.encabezado)
+        self.pie = QLineEdit()
+        self.pie.setPlaceholderText("Opcional, centrado abajo")
+        self._fila("Pie", self.pie)
+        self.tamano = QSpinBox()
+        self.tamano.setRange(6, 36)
+        self.tamano.setValue(10)
+        self.tamano.setSuffix(" pt")
+        self._fila("Tamaño de letra", self.tamano)
+
+    def preparar(self):
+        entrada, salida = self._rutas()
+        formato = self.formato.currentText().strip()
+        if formato == "Sin número":
+            formato = ""
+        opciones = dict(
+            formato=formato,
+            posicion=self.POSICIONES[self.posicion.currentText()],
+            inicio=self.inicio.value(),
+            rangos=self.rangos.text().strip() or None,
+            encabezado=self.encabezado.text().strip(),
+            pie=self.pie.text().strip(),
+            tamano=self.tamano.value(),
+        )
+        if not (formato or opciones["encabezado"] or opciones["pie"]):
+            raise PdfToolError("Elige un formato de número o escribe un encabezado o pie.")
+        return lambda: core.numerar_paginas(entrada, salida, **opciones)
+
+
 class PaginaImagenesAPdf(PaginaBase):
     titulo = "Imágenes a PDF"
     icono = "🖼️"
@@ -462,6 +529,7 @@ PAGINAS = [
     PaginaDividir,
     PaginaExtraer,
     PaginaRotar,
+    PaginaNumerar,
     PaginaImagenesAPdf,
     PaginaPdfAImagenes,
     PaginaFormulario,
