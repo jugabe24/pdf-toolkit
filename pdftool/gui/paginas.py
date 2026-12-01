@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QLineEdit,
     QProgressBar,
+    QSizePolicy,
     QSpinBox,
     QVBoxLayout,
     QWidget,
@@ -24,6 +25,7 @@ from pdftool import core, metadatos
 from pdftool.core import PdfToolError
 
 from . import tema, worker
+from .miniaturas import CuadriculaPaginas
 from .widgets import FILTRO_PDF, ListaArchivos, SelectorRuta, boton, filtro_imagenes
 
 
@@ -463,6 +465,97 @@ class PaginaPdfAImagenes(_PaginaUnPdf):
         return lambda: core.pdf_a_imagenes(entrada, carpeta, formato=formato, dpi=dpi)
 
 
+class PaginaOrganizar(_PaginaUnPdf):
+    titulo = "Organizar páginas"
+    icono = "🗂️"
+    subtitulo = (
+        "Arrastra las miniaturas para cambiar el orden. Selecciona páginas y pulsa "
+        "«Eliminar» (o Supr) para quitarlas."
+    )
+    texto_boton = "Guardar PDF"
+    sufijo_salida = "_organizado.pdf"
+
+    def construir_opciones(self) -> None:
+        self._ruta_cargada: str | None = None
+        self._tarea_miniaturas = None
+        self._total = 0
+
+        self.cuadricula = CuadriculaPaginas()
+        self.cuadricula.setMinimumHeight(270)
+        self.cuadricula.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
+        self.cuadricula.cambiada.connect(self._actualizar_resumen)
+        self.formulario.addRow(self.cuadricula)
+
+        botones = QHBoxLayout()
+        self.b_eliminar = boton("🗑 Eliminar", ayuda="Quitar las páginas seleccionadas (Supr)")
+        self.b_antes = boton("◀", ayuda="Mover la selección una posición antes")
+        self.b_despues = boton("▶", ayuda="Mover la selección una posición después")
+        self.b_restaurar = boton("↺ Restaurar", ayuda="Volver al orden original con todas las páginas")
+        for b in (self.b_eliminar, self.b_antes, self.b_despues, self.b_restaurar):
+            botones.addWidget(b)
+        botones.addStretch(1)
+        self.resumen = QLabel("")
+        self.resumen.setObjectName("subtitulo")
+        botones.addWidget(self.resumen)
+        self.formulario.addRow(botones)
+
+        self.b_eliminar.clicked.connect(self.cuadricula.eliminar_seleccionadas)
+        self.b_antes.clicked.connect(lambda: self.cuadricula.mover_seleccionadas(-1))
+        self.b_despues.clicked.connect(lambda: self.cuadricula.mover_seleccionadas(1))
+        self.b_restaurar.clicked.connect(self._cargar_miniaturas)
+
+    def _entrada_cambiada(self, texto: str) -> None:
+        super()._entrada_cambiada(texto)
+        ruta = Path(texto.strip().strip('"'))
+        if ruta.is_file() and str(ruta) != self._ruta_cargada:
+            self._cargar_miniaturas()
+        elif not ruta.is_file():
+            self._ruta_cargada = None
+            self.cuadricula.clear()
+            self._actualizar_resumen()
+
+    def _cargar_miniaturas(self) -> None:
+        ruta = self.entrada.ruta()
+        if not ruta or not Path(ruta).is_file():
+            return
+        self._ruta_cargada = ruta
+        self.cuadricula.clear()
+        self.resumen.setText("Cargando miniaturas…")
+        self._tarea_miniaturas = worker.lanzar(
+            lambda: (ruta, core.miniaturas(ruta)),
+            self._miniaturas_listas,
+            lambda msg: self._mostrar(f"✖ {msg}", "error"),
+        )
+
+    def _miniaturas_listas(self, resultado) -> None:
+        ruta, imagenes = resultado
+        self._tarea_miniaturas = None
+        if ruta != self._ruta_cargada:  # el usuario cambió de PDF mientras tanto
+            return
+        self._total = len(imagenes)
+        self.cuadricula.cargar(imagenes)
+
+    def _actualizar_resumen(self) -> None:
+        orden = self.cuadricula.orden()
+        if not orden:
+            self.resumen.setText("")
+            return
+        quitadas = self._total - len(orden)
+        texto = f"{len(orden)} página{'s' if len(orden) != 1 else ''}"
+        if quitadas > 0:
+            texto += f" · {quitadas} eliminada{'s' if quitadas != 1 else ''}"
+        self.resumen.setText(texto)
+
+    def preparar(self):
+        entrada, salida = self._rutas()
+        if entrada != self._ruta_cargada:
+            raise PdfToolError("Espera a que se carguen las miniaturas del PDF.")
+        orden = self.cuadricula.orden()
+        if not orden:
+            raise PdfToolError("Has eliminado todas las páginas: no quedaría nada que guardar.")
+        return lambda: core.organizar_paginas(entrada, orden, salida)
+
+
 class PaginaMetadatos(_PaginaUnPdf):
     titulo = "Editar metadatos"
     icono = "🏷️"
@@ -514,6 +607,7 @@ PAGINAS = [
     PaginaDividir,
     PaginaExtraer,
     PaginaRotar,
+    PaginaOrganizar,
     PaginaComprimir,
     PaginaNumerar,
     PaginaImagenesAPdf,
