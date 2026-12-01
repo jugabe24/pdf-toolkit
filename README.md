@@ -4,6 +4,14 @@ Aplicación de escritorio en Python para trabajar con PDFs de forma sencilla y *
 
 Incluye una **aplicación de escritorio** (ventana con una sección por operación) y una **línea de comandos** para automatizar tareas.
 
+## Capturas
+
+![Unir PDFs](docs/capturas/2_unir_hecho.png)
+
+![Aviso al validar un formulario](docs/capturas/4_aviso.png)
+
+La interfaz usa un tema verde con fuentes propias (Outfit y Plus Jakarta Sans), sombras y animaciones. Todo el aspecto visual vive en `pdftool/ui_theme/` (ver su [README](pdftool/ui_theme/README.md)); para ver una demo del tema: `python -m pdftool.ui_theme`.
+
 ## Funciones
 
 | Operación | Escritorio | Terminal |
