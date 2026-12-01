@@ -101,8 +101,9 @@ def test_marca_de_agua_desde_la_interfaz(app, tmp_path):
     assert (tmp_path / "doc_marca.pdf").is_file()
 
 
-def test_marca_de_agua_cambia_campos_segun_tipo(app):
+def test_marca_de_agua_cambia_campos_segun_tipo(app, tmp_path):
     p = paginas.PaginaMarcaAgua()
+    p.entrada.fijar(crear_pdf(tmp_path / "doc.pdf", paginas=1))
     p.tipo.setCurrentText("Imagen")
     assert p.tamano.suffix() == " % ancho" and p.rotacion.value() == 0
     p.ejecutar()
